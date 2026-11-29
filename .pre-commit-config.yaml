@@ -54,7 +54,7 @@ repos:
         args: ["--baseline", ".secrets.baseline"]
         additional_dependencies: ["gibberish-detector"]
   - repo: https://github.com/commitizen-tools/commitizen
-    rev: f690817de25831a37094ca35af5ada05c909ff1c  # frozen: v4.19.3
+    rev: fb3d172721d67324b2b85cce07abe9caa3cea492  # frozen: v4.20.1
     hooks:
       - id: commitizen
         stages: [commit-msg]
