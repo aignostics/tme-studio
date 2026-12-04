@@ -52,29 +52,22 @@ def _():
 
 @app.cell(hide_code=True)
 def _(hf_token):
-    # Load dataframe with metadata
+    # Load the curated features of the OpenTME bladder dataset, with metadata
     import pandas as pd
-    from huggingface_hub import hf_hub_download
 
-    from aignostics_tme_studio.utils import config, utils
+    from aignostics_tme_studio.utils import config, data_loading
 
-    # Download the OpenTME bladder dataset
-    path = hf_hub_download(
-        repo_id=config.REPO_ID,
-        filename=utils.get_features_file_for_indication(config.DEFAULT_INDICATION),
-        repo_type="dataset",
-        token=hf_token.value or None,
-    )
-    df_tme = pd.read_csv(path)
+    # One row per slide and curated feature; pivot to one row per slide and one column per feature
+    df_curated = data_loading.load_curated_features(token=hf_token.value)
+    df_tme = data_loading.to_wide(df_curated, values=config.VALUE, columns=config.FEATURE).reset_index()
+    tme_feat = df_tme.columns.drop(config.SLIDE_ID)
+    descriptions = df_curated.groupby(config.FEATURE)["DESCRIPTION"].first()
 
     # Load metadata file from the Github repository
     df_meta = pd.read_csv(config.METADATA_FILE_PATH, index_col=0)
 
-    # Store relevant columns (dropping IMAGE_RESOLUTION etc.)
-    tme_feat = df_tme.columns[6:]
-
-    df = df_tme.merge(df_meta, left_on="TCGA_FILE_NAME", right_on="Slide name", how="inner")
-    return df, pd, tme_feat
+    df = df_tme.merge(df_meta, left_on=config.SLIDE_ID, right_on="Slide name", how="inner")
+    return descriptions, df, pd, tme_feat
 
 
 @app.cell(hide_code=True)
@@ -90,7 +83,8 @@ def _(df, mo):
         mo.md(f"""# Survival analysis 📈
 
     This notebook shows how one can find features in OpenTME that correlate with survival,
-    and how to plot Kaplan-Meier curves stratified by such a feature.
+    and how to plot Kaplan-Meier curves stratified by such a feature. We search the curated features:
+    a selection of biologically relevant slide-level features.
 
 
     For the purpose of this example we need survival data. This is not included in OpenTME, but may be extracted from
@@ -144,7 +138,7 @@ def _(mo):
 
 
 @app.cell
-def _(df_survival, event_col, mo, pd, tme_feat):
+def _(descriptions, df_survival, event_col, mo, pd, tme_feat):
     import numpy as np
     from scipy.stats import pointbiserialr
 
@@ -169,7 +163,9 @@ def _(df_survival, event_col, mo, pd, tme_feat):
 
     # Get most correlated features
     feat = tme_feat[np.abs(correlations).argmax()]
-    mo.md(f"""Most correlated feature with survival: `{feat}`""")
+    mo.md(f"""Most correlated feature with survival: `{feat}`
+
+    *{descriptions[feat]}*""")
     return feat, np
 
 

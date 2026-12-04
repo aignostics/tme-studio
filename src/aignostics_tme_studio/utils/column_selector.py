@@ -1,259 +1,172 @@
-"""Helper module to select columns from the dataframe using marimo UI functions."""
+"""Helper module to select a feature from a long-format readout table using marimo UI functions."""
 
-import string
+from typing import Any
 
 import marimo as mo
 import pandas as pd
 
-from aignostics_tme_studio.utils import utils
-from aignostics_tme_studio.utils.config import ANUCLEATED_AREAS
-from aignostics_tme_studio.utils.data_classes import Feature
-from aignostics_tme_studio.utils.ui_constants import ALL_TISSUES, DROPDOWN_LABELS, TISSUE_CLS
+from aignostics_tme_studio.utils import data_loading
+from aignostics_tme_studio.utils.data_classes import Feature, TableSpec
+from aignostics_tme_studio.utils.ui_constants import ALL_OPTION_LABELS, DROPDOWN_LABELS, FEATURE_DROPDOWN
 
 
-def _replace_column_headers(df: pd.DataFrame, columns_map: dict[str, str]) -> pd.DataFrame:
-    """Replace column headers, keeping "grouping" column intact if it exists.
-
-    Args:
-        df: Source DataFrame to extract columns from.
-        columns_map: Dictionary with column header mapping.
+def _dropdown_label(key: str) -> str:
+    """Get the label of the dropdown for a key column.
 
     Returns:
-        The dataframe with replaced column headers, and `grouping` column if it existed in the original dataframe.
+        The label from `DROPDOWN_LABELS`, or one derived from the column name.
     """
-    columns = list(columns_map.keys())
-    return df[columns].rename(columns=columns_map)
+    return DROPDOWN_LABELS.get(key, f"Select {key.lower().replace('_', ' ')}")
 
 
-def _features_to_dropdown(features: list[Feature], label: str) -> mo.ui.dropdown:
-    """Create a dropdown from a features list.
-
-    Args:
-        features: The list of features (pretty-print) with names and associated dataframe column header formatting
-            strings.
-        label: Label to print next to the dropdown.
+def _value_label(key: str, value: object) -> str:
+    """Get the label of a selected value; the "all" option has value None.
 
     Returns:
-        Dropdown to select the feature.
+        The label shown in the dropdown for the value.
     """
-    return mo.ui.dropdown(
-        options={feat.name: feat.formatter for feat in features},
-        label=label,
-        value=next(iter(features)).name,
-    )
+    if value is None:
+        return ALL_OPTION_LABELS.get(key, "All")
+    return str(value)
 
 
-class FeatureColumnSelector:
-    """Feature column selector.
+class FeatureSelector:
+    """Select one feature of a long-format readout table, for every value of one key column.
 
-    Helper class that is given a list of features, and provides a list of dropdowns to fill placeholders in the
-    features. When the dropdown values are passed back to the class, it selects the appropriate TME feature columns
-    by formatting the selected feature with the provided values.
-    When a placeholder is selected as "x_variable", all possible values for that placeholder are used to select a set of
-    feature columns.
+    The selector renders a dropdown to select a feature, and one dropdown for every key column of the
+    table except `x_key`, filled with the values found in the table. Given the selected values,
+    `extract_feature_columns` returns one row per slide and one column per value of `x_key`.
 
     Example:
-        Our features are ["DENSITY_{cell_cls}_IN_{tissue_cls}", "RATIO_{cell_cls}_IN_{tissue_cls}"].
-        We set "cell_cls" to be our `x_variable`.
-        1. **creating dropdowns**: The `FeatureColumnSelector` sees the `cell_cls` and `tissue_cls` placeholders
-            and creates dropdowns. In this case we would create two dropdowns: one to select from the list of
-            features, and one to select from all available tissue classes to fill the `tissue_cls` placeholder.
-            Since "cell_cls" is our `x_variable`, no dropdown is created for `cell_cls`.
-        2. **selecting columns**: The user selects feature: `"DENSITY_{cell_cls}_IN_{tissue_cls}"` and
-            `tissue_cls`: `"Stroma"`. The `FeatureColumnSelector` formats the feature to
-            `"DENSITY_{cell_cls}_IN_STROMA"` and will then loop over all possible values for `cell_cls`
-            to find the set of columns:
-            ["DENSITY_LYMPHOCYTES_IN_STROMA", "DENSITY_FIBROBLASTS_IN_STROMA", etc. ]
+        The table `tissue_segmentation_cell_aggregates` has key columns TISSUE_TYPE and CELL_TYPE.
+        With `x_key="CELL_TYPE"`, the selector renders a feature dropdown and a tissue type dropdown.
+        When the user selects "Cell density" and "Stroma", `extract_feature_columns` returns the
+        density of every cell type in stroma: one column per cell type.
+
+        With `overall=("TISSUE_TYPE", cell_aggregates)`, the tissue type dropdown gets an extra option
+        "All tissue types", which takes the values from `cell_aggregates`, the same measurements over
+        the whole slide.
     """
 
-    def __init__(self, features: list[Feature], x_variable: str, model_config: dict[str, list[str]]) -> None:
-        """Init feature column selector section.
+    def __init__(
+        self,
+        df: pd.DataFrame,
+        spec: TableSpec,
+        x_key: str,
+        overall: tuple[str, pd.DataFrame] | None = None,
+        defaults: dict[str, Any] | None = None,
+    ) -> None:
+        """Init feature selector.
 
         Args:
-            features: List of features to select from, with formatting strings containing placeholders, e.g.
-                "density_{cell_cls}_in_{tissue_cls}".
-                Note: each feature in the list should be of the same type, meaning, contain the same set
-                of placeholders.
-            x_variable: The placeholder that should be used as x variable in the plot, and for which the columns
-                should be found by formatting with all possible values. Example: "cell_cls"; in which case columns
-                will be found for all possible cell classes.
-            model_config: Dictionary mapping placeholders to possible values, used to format the feature
-                formatter strings and find the columns in the dataframe.
+            df: The long-format table to select from.
+            spec: The description of the table: its key columns and features.
+            x_key: The key column whose values become the columns of the extracted table,
+                e.g. "CELL_TYPE" to plot one distribution per cell type.
+            overall: Optional pair of a key column and a table holding the same measurements as `df`
+                aggregated over all values of that key column. Adds an option to select all values.
+            defaults: Initially selected value per key column, and the column of the initially selected
+                feature under key `FEATURE_DROPDOWN`. Without one, the first value is selected.
+
+        Raises:
+            ValueError: If `x_key` or the key column of `overall` is not a key column of the table.
         """
-        self.features = features
-        self.x_variable = x_variable
+        if x_key not in spec.keys:
+            msg = f"{x_key} is not a key column of the table. Key columns: {spec.keys}."
+            raise ValueError(msg)
+        if overall is not None and overall[0] not in spec.keys:
+            msg = f"{overall[0]} is not a key column of the table. Key columns: {spec.keys}."
+            raise ValueError(msg)
 
-        self.placeholders = self._extract_placeholders()
-        self.model_config = model_config
-
+        self.df = df
+        self.spec = spec
+        self.x_key = x_key
+        self.overall = overall
+        self.defaults = defaults or {}
+        self.dropdown_keys = [key for key in spec.keys if key != x_key]
         self.dropdowns = self._create_dropdowns()
 
     def render_dropdowns(self) -> mo.ui.batch:
         """Render dropdowns.
 
         Returns:
-            Marimo form containing the section header and all dropdowns in the section.
+            Marimo batch holding all dropdowns, one per line.
         """
         text = "<br>".join([f"{{{key}}}" for key in self.dropdowns])
-        md = mo.md(text)
-        return md.batch(**self.dropdowns)
+        return mo.md(text).batch(**self.dropdowns)
 
-    def extract_feature_columns(
-        self, df: pd.DataFrame, grouping_column: str | None = None, **dropdown_args
-    ) -> pd.DataFrame:
-        """Extract feature columns with nicely formatted column headers.
+    def extract_feature_columns(self, grouping: pd.Series | None = None, **dropdown_args) -> pd.DataFrame:
+        """Extract the selected feature, one column per value of `x_key`.
 
         Args:
-            df: The dataframe from which to extract columns.
-            grouping_column: Name of column by which data will be grouped in plots.
-                This should be returned as-is.
-            **dropdown_args: Values selected by user using the dropdowns created by
+            grouping: Optional group of each slide, indexed by slide ID (TCGA file name). Added as a
+                column named after the series, to group the data by in plots. Slides without a
+                group get N/A.
+            **dropdown_args: Values selected by the user with the dropdowns created by
                 `render_dropdowns()`.
 
         Returns:
-            The dataframe with only the selected feature columns and nicely formatted headers.
+            One row per slide and one column per value of `x_key`, plus the grouping column if given.
         """
-        columns_map = self._create_column_mapping(**dropdown_args)
-        # Keep grouping column in the df by adding an identity mapping
-        if grouping_column:
-            columns_map[grouping_column] = grouping_column
+        feature: Feature = dropdown_args[FEATURE_DROPDOWN]
+        df = self._select_rows(dropdown_args)
+        wide = data_loading.to_wide(df, values=feature.column, columns=self.x_key)
+        if grouping is not None:
+            wide = wide.join(grouping)
+        return wide
 
-        return _replace_column_headers(df, columns_map=columns_map)
-
-    def _create_column_mapping(self, **dropdown_args) -> dict[str, str]:
-        """Create dictionary of feature columns to pretty-print column headers.
-
-        Args:
-            **dropdown_args: Values selected by user using the dropdowns.
+    def describe_selection(self, **dropdown_args) -> str:
+        """Describe where the selected values come from, e.g. to show in a plot subtitle.
 
         Returns:
-            Mapping from raw column name to pretty-print label,
-            e.g. {"DENSITY_CELL_CARCINOMA_CELL": "Carcinoma cell", ...}.
+            The value column and the selected value of every key column,
+            e.g. "CELL_DENSITY, TISSUE_TYPE = Stroma".
         """
-        # Format the feature with the variables selected with the dropdowns
-        column_format = self.get_column_format(dropdown_args)
+        feature: Feature = dropdown_args[FEATURE_DROPDOWN]
+        selection = [f"{key} = {_value_label(key, dropdown_args[key])}" for key in self.dropdown_keys]
+        return ", ".join([feature.column, *selection])
 
-        # Create one column mapping for each value available for `x_variable`
-        if self.x_variable:
-            x_values = self._get_model_variables_for_placeholder(self.x_variable)
-            columns = {utils.to_allcaps(column_format.format(**{self.x_variable: b})): b for b in x_values}
-        else:
-            # No x_values to iterate over, just return the column itself
-            columns = {utils.to_allcaps(column_format): column_format}
-
-        return columns
-
-    def _get_model_variables_for_placeholder(self, placeholder: str) -> list[str]:
-        """Get model output classes for the given placeholder.
-
-        We assume that:
-        1. The placeholder is always in the format "{placeholder_name_<postfix>}".
-        2. The dictionary of model_variables contains the placeholders as keys.
-
-        E.g. for placeholder {cell_cls} we find the list of cell classes under the key 'cell_cls' in the dictionary.
+    def _select_rows(self, dropdown_args: dict[str, Any]) -> pd.DataFrame:
+        """Select the rows matching the value selected for every key column.
 
         Returns:
-            The model output classes available for the placeholder.
+            The rows of the selected values, from the overall table if "all" was selected.
         """
-        # In case there are multiple placeholders with the same name they are differentiated by post-fixing them.
-        # Just compare to the starting substring.
-        if placeholder not in self.model_config:
-            placeholder = next(iter([k for k in self.model_config if placeholder.startswith(k)]))
-        return self.model_config[placeholder]
+        df = self.df
+        keys = self.dropdown_keys
+        if self.overall is not None and dropdown_args[self.overall[0]] is None:
+            df = self.overall[1]
+            keys = [key for key in keys if key != self.overall[0]]
 
-    def _extract_placeholders(self) -> list[str]:
-        """Extract placeholders that are in the (list of) feature(s).
-
-        We assume that all features have the same placeholders, so we only look at the first one.
-        We also filter out the x variable, since that is not a dropdown we want to create.
-
-        Returns:
-            The placeholder names, excluding `x_variable`.
-        """
-        placeholders = list(string.Formatter().parse(self.features[0].formatter))
-        return [v[1] for v in placeholders if v[1] is not None and v[1] != self.x_variable]
+        mask = pd.Series(True, index=df.index)
+        for key in keys:
+            mask &= df[key] == dropdown_args[key]
+        return df[mask]
 
     def _create_dropdowns(self) -> dict[str, mo.ui.dropdown]:
-        """Create dropdowns to select features and values for each placeholder.
+        """Create dropdowns to select the feature and a value for each key column but `x_key`.
 
         Returns:
-            One dropdown per placeholder, plus the "feat" feature dropdown.
+            One dropdown per key column, plus the feature dropdown.
         """
-        dropdowns = {"feat": _features_to_dropdown(self.features, label=DROPDOWN_LABELS["feat"])}
-        for key in self.placeholders:
-            values = self._get_model_variables_for_placeholder(key)
-            dropdowns[key] = mo.ui.dropdown(options=values, label=DROPDOWN_LABELS[key], value=next(iter(values)))
-        return dropdowns
-
-    def get_column_format(self, dropdown_args: dict[str, str]) -> str:
-        """Get feature formatter string with all placeholders filled except for `x_variable`.
-
-        Args:
-            dropdown_args: Values selected by the user, keyed by dropdown name.
-                The "feat" key is consumed to retrieve the formatter string.
-
-        Returns:
-            Formatter string with all placeholders resolved except for `x_variable`,
-            which remains as a format placeholder for later iteration.
-        """
-        # Extract the formatter string for the feature to plot, e.g. "density_{cell_cls}"
-        feature = dropdown_args.pop("feat")
-
-        format_args = {key: dropdown_args.pop(key) for key in self.placeholders}
-        # Identity mapping for x_variable to be formatted later
-        format_args[self.x_variable] = f"{{{self.x_variable}}}"
-        return feature.format(**format_args)
-
-
-class NoAnucleatedAreasFeatureColumnSelector(FeatureColumnSelector):
-    """Wrapper around FeatureColumnSelector with some custom functionality.
-
-    This does not allow selection of anucleated areas ("blood"/"necrosis") in the tissue type dropdowns.
-    """
-
-    def _get_model_variables_for_placeholder(self, placeholder: str) -> list[str]:
-        """Get model output classes for the given placeholder.
-
-        Remove anucleated areas for these features.
-
-        Returns:
-            The model output classes available for the placeholder, without anucleated areas.
-        """
-        output_classes = super()._get_model_variables_for_placeholder(placeholder)
-
-        if placeholder == TISSUE_CLS:
-            output_classes = [c for c in output_classes if c not in ANUCLEATED_AREAS]
-        return output_classes
-
-
-class CellInTissueFeatureColumnSelector(NoAnucleatedAreasFeatureColumnSelector):
-    """Wrapper around FeatureColumnSelector with some custom functionality.
-
-    This extractor extracts Cells-inside-tissue features.
-
-    - Cells-in-tissue features are not available for anucleated areas and thus these must be filtered out.
-    - Allow "All tissue" option that removes the "_{tissue_cls}" column postfix.
-    """
-
-    def _create_dropdowns(self) -> dict[str, mo.ui.dropdown]:
-        dropdowns = super()._create_dropdowns()
-        dropdowns[TISSUE_CLS] = mo.ui.dropdown(
-            options={ALL_TISSUES: None} | dropdowns[TISSUE_CLS].options,
-            allow_select_none=False,
-            value=ALL_TISSUES,
-            label=DROPDOWN_LABELS[TISSUE_CLS],
+        features = {feature.name: feature for feature in self.spec.features}
+        default_feature = next(
+            (feature.name for feature in self.spec.features if feature.column == self.defaults.get(FEATURE_DROPDOWN)),
+            next(iter(features)),
         )
+        dropdowns = {
+            FEATURE_DROPDOWN: mo.ui.dropdown(
+                options=features, label=_dropdown_label(FEATURE_DROPDOWN), value=default_feature
+            )
+        }
+        for key in self.dropdown_keys:
+            options: dict[str, Any] = {}
+            if self.overall is not None and key == self.overall[0]:
+                options[_value_label(key, None)] = None
+            options |= {_value_label(key, value): value for value in sorted(self.df[key].dropna().unique())}
 
+            default = _value_label(key, self.defaults[key]) if key in self.defaults else next(iter(options))
+            dropdowns[key] = mo.ui.dropdown(
+                options=options, label=_dropdown_label(key), value=default, allow_select_none=False
+            )
         return dropdowns
-
-    def get_column_format(self, *args, **kwargs) -> str:
-        """Get feature with filled placeholders and remove _IN_None postfix if "All tissue types" is selected.
-
-        Returns:
-            Formatter string with all placeholders resolved except for `x_variable`.
-        """
-        column = super().get_column_format(*args, **kwargs)
-        # When no tissue is selected, the formatter ends with "_IN_None". Remove it entirely so the
-        # resulting column name matches the slide-level aggregate columns in the CSV (e.g.
-        # CELL_PERCENTAGE_CARCINOMA_CELL rather than CELL_PERCENTAGE_CARCINOMA_CELL_IN).
-        return column.removesuffix("_IN_None")

@@ -50,9 +50,9 @@ def _(mo):
     This notebook is an interactive demo exploring tumor microenvironment (TME) data from TCGA H&E whole slide images,
     made available to academic researchers through Aignostics' OpenTME project.
 
-    Readouts are produced with Atlas H&E-TME, a computational pathology application that quantifies cell classes, tissue
-    composition, and spatial organization via a sequential inference pipeline covering tissue quality control, tissue
-    segmentation, cell detection and classification.
+    Readouts are produced with HETA (H&E Tissue Analysis), a computational pathology application that quantifies cell
+    classes, tissue composition, and spatial organization via a sequential inference pipeline covering tissue quality
+    control, tissue segmentation, cell detection and classification, tumor zones and tertiary lymphoid structures.
 
     The cohort presented in this notebook comprises 385 diagnostic bladder cancer slides from the TCGA-BLCA project,
     selected from a total of 457 available slides. One slide was chosen per case to avoid duplication across the cohort;
@@ -94,10 +94,9 @@ def _(hf_token, pd):
     # Download the OpenTME Bladder dataset features
     from collections.abc import Callable
 
-    from huggingface_hub import errors, hf_hub_download
+    from huggingface_hub import errors
 
-    from aignostics_tme_studio.utils import config as hf_files
-    from aignostics_tme_studio.utils import utils
+    from aignostics_tme_studio.utils import config, data_loading
 
     hf_access_warning = """***⚠️ Enter your Hugging Face token to be able to download the dataset and use this
         notebook.***"""
@@ -110,37 +109,46 @@ def _(hf_token, pd):
             return None, hf_access_warning
 
     def load_data(token: str | None):
-        # Load data from Hugging Face
-        path = hf_hub_download(
-            repo_id=hf_files.REPO_ID,
-            filename=utils.get_features_file_for_indication(hf_files.DEFAULT_INDICATION),
-            repo_type="dataset",
-            token=token,
-        )
-        df_tme = pd.read_csv(path)
-
         # Load metadata file from the Github repository
-        df_meta = pd.read_csv(hf_files.METADATA_FILE_PATH, index_col=0)
+        df_meta = pd.read_csv(config.METADATA_FILE_PATH, index_col=0)
 
-        df = df_tme.merge(df_meta, left_on="TCGA_FILE_NAME", right_on="Slide name", how="inner")
-        return df, df_meta
+        # Load data from Hugging Face, only for the slides in the metadata
+        def load_cohort(table: config.Table, columns: list[str] | None = None) -> pd.DataFrame:
+            _df = data_loading.load_table(table, token=token, columns=columns)
+            return _df[_df[config.SLIDE_ID].isin(df_meta.index)]
+
+        table_specs = data_loading.load_table_specs(token=token)
+        tables = {
+            table: load_cohort(table)
+            for table in [
+                config.Table.CELL_AGGREGATES,
+                config.Table.TISSUE_SEGMENTATION_CELL_AGGREGATES,
+                config.Table.TUMOR_ZONE_CELL_AGGREGATES,
+            ]
+        }
+        # The neighborhood table is large: skip the identifier columns we do not need
+        _spec = table_specs[config.Table.CELL_NEIGHBORHOOD_STATS]
+        tables[config.Table.CELL_NEIGHBORHOOD_STATS] = load_cohort(
+            config.Table.CELL_NEIGHBORHOOD_STATS,
+            columns=[config.SLIDE_ID, *_spec.keys, *[feat.column for feat in _spec.features]],
+        )
+
+        # One row per slide with the curated features and metadata
+        _curated = data_loading.load_curated_features(token=token)
+        df_curated = data_loading.to_wide(_curated, values=config.VALUE, columns=config.FEATURE).reset_index()
+        df = df_curated.merge(df_meta, left_on=config.SLIDE_ID, right_on="Slide name", how="inner")
+        return df, df_meta, tables, table_specs
 
     _result, _warning = run_with_token(load_data)
     if _result is None:
         df = pd.DataFrame()
         df_meta = pd.DataFrame()
+        tables = {}
+        table_specs = {}
         _warning
     else:
-        df, df_meta = _result
-    return (
-        df,
-        df_meta,
-        hf_access_warning,
-        hf_files,
-        hf_hub_download,
-        run_with_token,
-        utils,
-    )
+        df, df_meta, tables, table_specs = _result
+    return config, data_loading, df, df_meta, hf_access_warning, table_specs, tables
 
 
 @app.cell(hide_code=True)
@@ -148,21 +156,22 @@ def _(mo):
     mo.md(r"""
     # Visualize Model Output
 
-    For each included TCGA slide, OpenTME contains thumbnails of the H&E image and all corresponding model outputs.
+    For each included TCGA slide, OpenTME contains thumbnails of the H&E image and all corresponding model outputs,
+    including the tumor zones and the tertiary lymphoid structures (TLS).
     Select the slide and thumbnail type from the dropdown to view the results.
     """)
 
 
 @app.cell(hide_code=True)
-def _(df, hf_access_warning, hf_files, mo):
+def _(config, df, hf_access_warning, mo):
     if len(df) > 0:
-        files = list(df.TCGA_FILE_NAME)
+        files = list(df[config.SLIDE_ID])
         tcga_file_dropdown = mo.ui.dropdown(options=files, value=files[0])
 
         thumbnail_dropdown = mo.ui.dropdown(
-            options=hf_files.THUMBNAIL_FILES,
+            options={filename.removesuffix(".png"): filename for filename in config.THUMBNAIL_FILES},
             label="Select image to display",
-            value=hf_files.THUMBNAIL_FILES[0],
+            value=config.WSI_THUMBNAIL.removesuffix(".png"),
         )
         _res = mo.vstack([tcga_file_dropdown, thumbnail_dropdown])
 
@@ -176,9 +185,8 @@ def _(df, hf_access_warning, hf_files, mo):
 
 @app.cell(hide_code=True)
 def _(
+    data_loading,
     df,
-    hf_files,
-    hf_hub_download,
     hf_token,
     mo,
     tcga_file_dropdown,
@@ -188,13 +196,8 @@ def _(
     from pathlib import Path
 
     if len(df) > 0:
-        img_path = hf_hub_download(
-            repo_id=hf_files.REPO_ID,
-            filename=(
-                f"data/{hf_files.DEFAULT_INDICATION}/thumbnails/{tcga_file_dropdown.value}/{thumbnail_dropdown.value}"
-            ),
-            repo_type="dataset",
-            token=hf_token.value or None,
+        img_path = data_loading.download_per_slide_file(
+            tcga_file_dropdown.value, thumbnail_dropdown.value, token=hf_token.value
         )
         img_b64 = base64.b64encode(Path(img_path).read_bytes()).decode()
 
@@ -238,7 +241,8 @@ def _(df, grouping_column, mo):
                     summary += f"Column `{_col}` does not have a value for {df[_col].isna().sum()} samples.\n"
                 summary += f"Results are shown grouped by `{_col}`.\n"
                 summary += f"\n{df.groupby(_col)[_col].count().to_markdown()}"
-                summary += f"The cohort consists of {len(df)} samples. No grouping was applied."
+        else:
+            summary += f"The cohort consists of {len(df)} samples. No grouping was applied."
         _res = mo.vstack([mo.md(summary), df])
     else:
         _res = None
@@ -246,30 +250,18 @@ def _(df, grouping_column, mo):
 
 
 @app.cell(hide_code=True)
-def _(hf_files, hf_hub_download, run_with_token, utils):
-    # Download the model output class settings and lists of available features.
-    from aignostics_tme_studio.utils import column_selector
+def _(config, df, grouping_column):
+    # The group of each slide, to group the plots by
+    from aignostics_tme_studio.plotting import distributions
+    from aignostics_tme_studio.utils import column_selector, ui_constants
 
-    def get_settings(token: str | None):
-        model_settings_path = hf_hub_download(
-            repo_id=hf_files.REPO_ID, filename=hf_files.MODEL_SETTINGS_FILENAME, repo_type="dataset", token=token
-        )
-        model_variables = utils.load_munch(model_settings_path)
-
-        features_path = hf_hub_download(
-            repo_id=hf_files.REPO_ID, filename=hf_files.FEAT_SETTINGS_FILENAME, repo_type="dataset", token=token
-        )
-        features = utils.load_features(features_path)
-        return model_variables, features
-
-    _result, _warning = run_with_token(get_settings)
-    if _result is None:
-        model_variables = None
-        features = None
-        _warning
+    if len(df) > 0 and grouping_column.value in df:
+        grouping = df.set_index(config.SLIDE_ID)[grouping_column.value]
+        grouping_name = grouping.name
     else:
-        model_variables, features = _result
-    return column_selector, features, model_variables
+        grouping = None
+        grouping_name = None
+    return column_selector, distributions, grouping, grouping_name, ui_constants
 
 
 @app.cell(hide_code=True)
@@ -282,12 +274,14 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(column_selector, df, features, model_variables):
+def _(column_selector, config, df, table_specs, tables, ui_constants):
     if len(df) > 0:
-        cc_col_selector = column_selector.CellInTissueFeatureColumnSelector(
-            model_config=model_variables,
-            features=features["cell_in_tissue_features"],
-            x_variable="cell_cls",
+        cc_col_selector = column_selector.FeatureSelector(
+            tables[config.Table.TISSUE_SEGMENTATION_CELL_AGGREGATES],
+            table_specs[config.Table.TISSUE_SEGMENTATION_CELL_AGGREGATES],
+            x_key=config.CELL_TYPE,
+            overall=(config.TISSUE_TYPE, tables[config.Table.CELL_AGGREGATES]),
+            defaults={ui_constants.FEATURE_DROPDOWN: "CELL_FRACTION", config.TISSUE_TYPE: None},
         )
         cc_dropdowns = cc_col_selector.render_dropdowns()
         _res = cc_dropdowns
@@ -300,39 +294,74 @@ def _(column_selector, df, features, model_variables):
 
 
 @app.cell(hide_code=True)
-def _(
-    cc_col_selector,
-    cc_dropdowns,
-    df,
-    features,
-    grouping_column,
-    hf_access_warning,
-    mo,
-):
-    from aignostics_tme_studio.plotting import distributions
-
+def _(cc_col_selector, cc_dropdowns, df, distributions, grouping, grouping_name, hf_access_warning, mo, ui_constants):
     if len(df) > 0:
-        _df = cc_col_selector.extract_feature_columns(
-            df=df, **cc_dropdowns.value, grouping_column=grouping_column.value
-        )
-        _formatter_str = cc_col_selector.get_column_format(cc_dropdowns.value.copy())
-        _feat = next(
-            iter([feat for feat in features["cell_in_tissue_features"] if feat.formatter == cc_dropdowns["feat"].value])
-        )
-        _title = f"{_feat.name} of each cell class per slide"
+        _values = cc_dropdowns.value
+        _df = cc_col_selector.extract_feature_columns(grouping=grouping, **_values)
+        _feat = _values[ui_constants.FEATURE_DROPDOWN]
 
         _kwargs = {
             "ytitle": str(_feat),
             "xtitle": "Cell class",
-            "title": _title,
-            "subtitle": _formatter_str,
+            "title": f"{_feat.name} of each cell class per slide",
+            "subtitle": cc_col_selector.describe_selection(**_values),
         }
 
-        _res = distributions.plot_distribution(_df, grouping_column=grouping_column.value, plot_type="box", **_kwargs)
+        _res = distributions.plot_distribution(_df, grouping_column=grouping_name, plot_type="box", **_kwargs)
     else:
         _res = mo.md(hf_access_warning)
     _res
-    return (distributions,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    # Cells Across Tumor Zones
+
+    This section shows how a cell class is distributed across the tumor zones: the tumor core, the inner and outer
+    invasive margin on either side of the tumor border, and the extratumoral tissue. For example, lymphocytes in the
+    tumor core indicate an inflamed tumor, while lymphocytes held back in the invasive margin indicate an excluded
+    tumor.
+    """)
+
+
+@app.cell(hide_code=True)
+def _(column_selector, config, df, table_specs, tables, ui_constants):
+    if len(df) > 0:
+        tz_col_selector = column_selector.FeatureSelector(
+            tables[config.Table.TUMOR_ZONE_CELL_AGGREGATES],
+            table_specs[config.Table.TUMOR_ZONE_CELL_AGGREGATES],
+            x_key=config.TUMOR_ZONE,
+            defaults={ui_constants.FEATURE_DROPDOWN: "CELL_DENSITY", config.CELL_TYPE: "Lymphocyte"},
+        )
+        tz_dropdowns = tz_col_selector.render_dropdowns()
+        _res = tz_dropdowns
+    else:
+        tz_col_selector = None
+        tz_dropdowns = None
+        _res = None
+    _res
+    return tz_col_selector, tz_dropdowns
+
+
+@app.cell(hide_code=True)
+def _(df, distributions, grouping, grouping_name, hf_access_warning, mo, tz_col_selector, tz_dropdowns, ui_constants):
+    if len(df) > 0:
+        _values = tz_dropdowns.value
+        _df = tz_col_selector.extract_feature_columns(grouping=grouping, **_values)
+        _feat = _values[ui_constants.FEATURE_DROPDOWN]
+
+        _kwargs = {
+            "ytitle": str(_feat),
+            "xtitle": "Tumor zone",
+            "title": f"{_feat.name} in each tumor zone per slide",
+            "subtitle": tz_col_selector.describe_selection(**_values),
+        }
+
+        _res = distributions.plot_distribution(_df, grouping_column=grouping_name, plot_type="box", **_kwargs)
+    else:
+        _res = mo.md(hf_access_warning)
+    _res
 
 
 @app.cell(hide_code=True)
@@ -340,23 +369,24 @@ def _(mo):
     mo.md(r"""
     # Neighborhood Analysis
 
-    This section explores how different cell types are spatially organized relative to one another. For each cell,
-    a neighborhood feature is computed by counting the number of cells of each class within a defined radius. Results
-    can be grouped by reference cell class and filtered by tissue type (ROI).
+    This section explores how different cell types are spatially organized relative to one another. For each cell of
+    a center cell class, the cells of every target cell class within a defined radius (20 or 40 μm) are counted.
+    Results can be filtered by the region of the center cells: a tissue type or a tumor zone.
 
-    Use the drop-downs to select a feature, reference cell class, and tissue type. The plot displays the selected
-    feature between the reference class and all its neighbors - cells of any type lying within the selected distance
-    radius of a reference cell - restricted to the selected tissue type.
+    Use the drop-downs to select a feature, center cell class, region and radius. The plot displays the selected
+    feature between the center cell class and all its neighbors - cells of any type lying within the selected radius
+    of a center cell - restricted to center cells in the selected region.
     """)
 
 
 @app.cell(hide_code=True)
-def _(column_selector, df, features, model_variables):
+def _(column_selector, config, df, table_specs, tables):
     if len(df) > 0:
-        nb_col_selector = column_selector.NoAnucleatedAreasFeatureColumnSelector(
-            model_config=model_variables,
-            features=features["neighborhood_features"],
-            x_variable="cell_cls_b",
+        nb_col_selector = column_selector.FeatureSelector(
+            tables[config.Table.CELL_NEIGHBORHOOD_STATS],
+            table_specs[config.Table.CELL_NEIGHBORHOOD_STATS],
+            x_key=config.TARGET_CELL,
+            defaults={config.CENTER_CELL: "Carcinoma cell", config.CENTER_CELL_IN_REGION: "Carcinoma"},
         )
         nb_dropdowns = nb_col_selector.render_dropdowns()
         _res = nb_dropdowns
@@ -369,35 +399,20 @@ def _(column_selector, df, features, model_variables):
 
 
 @app.cell(hide_code=True)
-def _(
-    df,
-    distributions,
-    features,
-    grouping_column,
-    hf_access_warning,
-    mo,
-    nb_col_selector,
-    nb_dropdowns,
-):
+def _(df, distributions, grouping, grouping_name, hf_access_warning, mo, nb_col_selector, nb_dropdowns, ui_constants):
     if len(df) > 0:
-        _df = nb_col_selector.extract_feature_columns(
-            df=df, **nb_dropdowns.value, grouping_column=grouping_column.value
-        )
-        _formatter_str = nb_col_selector.get_column_format(nb_dropdowns.value.copy()).upper()
-
-        _feat = next(
-            iter([feat for feat in features["neighborhood_features"] if feat.formatter == nb_dropdowns["feat"].value])
-        )
-        _title = f"{_feat.name} of each cell class per slide"
+        _values = nb_dropdowns.value
+        _df = nb_col_selector.extract_feature_columns(grouping=grouping, **_values)
+        _feat = _values[ui_constants.FEATURE_DROPDOWN]
 
         _kwargs = {
             "ytitle": str(_feat),
-            "xtitle": "Cell class",
-            "title": _title,
-            "subtitle": _formatter_str,
+            "xtitle": "Target cell class",
+            "title": f"{_feat.name} of each cell class per slide",
+            "subtitle": nb_col_selector.describe_selection(**_values),
         }
 
-        _res = distributions.plot_distribution(_df, grouping_column=grouping_column.value, plot_type="box", **_kwargs)
+        _res = distributions.plot_distribution(_df, grouping_column=grouping_name, plot_type="box", **_kwargs)
     else:
         _res = mo.md(hf_access_warning)
     _res
@@ -407,7 +422,9 @@ def _(
 def _(mo):
     text = mo.md("""# Tumor Immune Phenotype Classification
 
-    The tumor immune phenotype is classified as inflamed, desert of excluded (IDE), computed as follows:
+    The tumor immune phenotype is classified as inflamed, desert of excluded (IDE), based on the tumor-infiltrating
+    lymphocytes (TILs) in carcinoma and stroma within the whole tumor region (tumor core and inner invasive margin).
+    It is computed as follows:
     ```
     if lymphocyte fraction in carcinoma > carcinoma threshold:
         classification = inflamed
@@ -424,7 +441,7 @@ def _(mo):
     oa_survival = "Overall survival"
 
     dropdown_metric = mo.ui.dropdown(
-        options=["Density", "Percentage"],
+        options=["Density", "Fraction"],
         label="Select which metric to use to determine presence of lymphocytes in carcinoma and stroma regions.",
         value="Density",
     )
@@ -440,15 +457,25 @@ def _(mo):
 
 @app.cell(hide_code=True)
 def _(df, dropdown_metric, hf_access_warning, mo):
+    from aignostics_tme_studio.plotting import tip_classification
+
+    # Slides without carcinoma or stroma in the whole tumor region cannot be classified
+    til_columns = [
+        tip_classification.COLUMN_DENSITY_CARCINOMA,
+        tip_classification.COLUMN_DENSITY_STROMA,
+        tip_classification.COLUMN_FRACTION_CARCINOMA,
+        tip_classification.COLUMN_FRACTION_STROMA,
+    ]
+
     if len(df) > 0:
-        _df = df.copy()
+        _df = df.dropna(subset=til_columns)
 
         if dropdown_metric.value == "Density":
-            carcinoma_col = _df.CELL_DENSITY_LYMPHOCYTE_IN_CARCINOMA
-            stroma_col = _df.CELL_DENSITY_LYMPHOCYTE_IN_STROMA
+            carcinoma_col = _df[tip_classification.COLUMN_DENSITY_CARCINOMA]
+            stroma_col = _df[tip_classification.COLUMN_DENSITY_STROMA]
         else:
-            carcinoma_col = _df.CELL_PERCENTAGE_LYMPHOCYTE_IN_CARCINOMA
-            stroma_col = _df.CELL_PERCENTAGE_LYMPHOCYTE_IN_STROMA
+            carcinoma_col = _df[tip_classification.COLUMN_FRACTION_CARCINOMA]
+            stroma_col = _df[tip_classification.COLUMN_FRACTION_STROMA]
 
         carcinoma_thresh = mo.ui.slider(
             start=carcinoma_col.min(),
@@ -469,20 +496,13 @@ def _(df, dropdown_metric, hf_access_warning, mo):
             value=stroma_col.median(),
         )
 
-        _md = mo.md("""
-        > ⚠️ Note: These features are computed across the entire stroma compartment of the slide,
-            not exclusively for tumor-associated stroma within the whole tumor region (WTR).
-            Consequently, the tumor immune phenotype classification — particularly the distinction
-            between excluded and desert phenotypes — should be interpreted with caution on slides
-            with substantial amounts of tumor-independent stroma.
-        """)
-        _res = mo.vstack([carcinoma_thresh, stroma_thresh, _md])
+        _res = mo.vstack([carcinoma_thresh, stroma_thresh])
     else:
         carcinoma_thresh = None
         stroma_thresh = None
         _res = mo.md(hf_access_warning)
     _res
-    return carcinoma_thresh, stroma_thresh
+    return carcinoma_thresh, stroma_thresh, til_columns, tip_classification
 
 
 @app.cell(hide_code=True)
@@ -495,11 +515,13 @@ def _(
     mo,
     pd,
     stroma_thresh,
+    til_columns,
+    tip_classification,
 ):
     import numpy as np
     from lifelines import CoxPHFitter, KaplanMeierFitter
 
-    from aignostics_tme_studio.plotting import kaplan_meier, tip_classification
+    from aignostics_tme_studio.plotting import kaplan_meier
 
     def get_survival_df(df, disease_free: bool = False):
         # Encode survival status as binary column
@@ -556,7 +578,7 @@ def _(
     if len(df) > 0:
         # Get DF with survival encoding and group by tumor immune phenotype
         _disease_free = dropdown_event.value == df_survival
-        _df = get_survival_df(df.copy(), _disease_free)
+        _df = get_survival_df(df.dropna(subset=til_columns), _disease_free)
 
         # ************** Computing tumor immune phenotypes ********************
 

@@ -6,13 +6,6 @@ import yaml
 from aignostics_tme_studio.utils import data_classes, utils
 
 
-@pytest.mark.unit
-def test_to_allcaps() -> None:
-    """Test that to_allcaps correctly formats strings."""
-    assert utils.to_allcaps("Carcinoma Cell") == "CARCINOMA_CELL"
-    assert utils.to_allcaps("Stroma") == "STROMA"
-
-
 @pytest.mark.parametrize(
     ("hex_color", "expected_rgb"),
     [
@@ -31,24 +24,28 @@ def test_hex_to_rgb(hex_color: str, expected_rgb: tuple[int, int, int]) -> None:
 
 @pytest.mark.unit
 def test_load_features(tmpdir) -> None:
-    """Test that the features config is loaded correctly."""
+    """Test that the table descriptions are loaded correctly."""
     config = {
-        "my_features": [
-            {
-                "name": "Relative Area",
-                "formatter": "RELATIVE_AREA_{tissue_cls}",
-                "unit": "%",
-            },
-            {
-                "name": "Density",
-                "formatter": "DENSITY_OF_{cell_cls}_{tissue_cls}",
-                "unit": "",
-            },
-        ]
+        "tables": {
+            "tissue_segmentation_cell_aggregates": {
+                "description": "Cell count and density per tissue type and cell type.",
+                "keys": ["TISSUE_TYPE", "CELL_TYPE"],
+                "features": [
+                    {"column": "CELL_COUNT", "name": "Cell count", "unit": None},
+                    {"column": "CELL_DENSITY", "name": "Cell density", "unit": "cells/mm²"},
+                ],
+            }
+        }
     }
     config_path = tmpdir / "features_config.yaml"
-    yaml.dump(config, config_path.open("w"))
-    features = utils.load_features(config_path)
-    assert isinstance(features, dict)
-    assert "my_features" in features
-    assert isinstance(features["my_features"][0], data_classes.Feature)
+    with config_path.open("w", encoding="utf-8") as stream:
+        yaml.dump(config, stream, allow_unicode=True)
+
+    tables = utils.load_features(str(config_path))
+
+    spec = tables["tissue_segmentation_cell_aggregates"]
+    assert isinstance(spec, data_classes.TableSpec)
+    assert spec.keys == ["TISSUE_TYPE", "CELL_TYPE"]
+    assert [feature.column for feature in spec.features] == ["CELL_COUNT", "CELL_DENSITY"]
+    assert str(spec.features[0]) == "Cell count"
+    assert str(spec.features[1]) == "Cell density (cells/mm²)"

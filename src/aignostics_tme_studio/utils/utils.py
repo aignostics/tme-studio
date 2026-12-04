@@ -3,8 +3,7 @@
 import munch
 import yaml
 
-from .config import TISSUE_FEATURES_FILES
-from .data_classes import Feature
+from .data_classes import Feature, TableSpec
 
 
 def load_munch(path: str) -> munch.Munch:
@@ -17,17 +16,24 @@ def load_munch(path: str) -> munch.Munch:
         return munch.Munch(yaml.safe_load(stream))
 
 
-def load_features(path: str) -> dict:
-    """Load features from a yaml file and convert them to a list of Feature objects.
+def load_features(path: str) -> dict[str, TableSpec]:
+    """Load the table descriptions from the OpenTME features file.
+
+    The file holds a mapping `tables`, from table name to its description, key columns and
+    value columns ("features").
 
     Returns:
-        Lists of Feature objects, keyed by feature group.
+        The description of each table, keyed by table name.
     """
-    features_dict = load_munch(path)
-    features = {}
-    for key, group in features_dict.items():
-        features[key] = [Feature(**f) for f in group]
-    return features
+    tables = load_munch(path)["tables"]
+    return {
+        name: TableSpec(
+            description=table["description"],
+            keys=list(table["keys"]),
+            features=[Feature(**feature) for feature in table["features"]],
+        )
+        for name, table in tables.items()
+    }
 
 
 def hex_to_rgb(h: str) -> tuple[int, ...]:
@@ -39,18 +45,3 @@ def hex_to_rgb(h: str) -> tuple[int, ...]:
     if h[0] == "#":
         h = h[1:]
     return tuple(int(h[i : i + 2], 16) for i in (0, 2, 4))
-
-
-def to_allcaps(s: str) -> str:
-    """Return string capitalized and with spaces replaced by underscores."""
-    return s.upper().replace(" ", "_")
-
-
-def get_features_file_for_indication(indication: str) -> str:
-    """Get features file for an indication.
-
-    Returns:
-        Path to the tissue features file of the indication.
-    """
-    # there are two placeholders that both are filled by the indication name.
-    return TISSUE_FEATURES_FILES.format(indication, indication)

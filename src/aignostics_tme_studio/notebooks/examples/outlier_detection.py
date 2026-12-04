@@ -50,48 +50,35 @@ def _():
 
 @app.cell(hide_code=True)
 def _(hf_token):
-    # Load dataframe with metadata
-    import pandas as pd
-    from huggingface_hub import hf_hub_download
+    # Load the QC statistics of the OpenTME bladder dataset
+    from aignostics_tme_studio.utils import config, data_loading
 
-    from aignostics_tme_studio.utils import config, utils
-
-    # Download the OpenTME bladder dataset
-    path = hf_hub_download(
-        repo_id=config.REPO_ID,
-        filename=utils.get_features_file_for_indication(config.DEFAULT_INDICATION),
-        repo_type="dataset",
-        token=hf_token.value or None,
-    )
-    df = pd.read_csv(path)
-    return config, df, hf_hub_download, utils
+    df_qc_long = data_loading.load_table(config.Table.QC_STATS, token=hf_token.value)
+    return config, data_loading, df_qc_long
 
 
 @app.cell(hide_code=True)
-def _(config, mo):
-    mo.md(f"""
+def _(mo):
+    mo.md(r"""
     # Outlier detection 🕵️‍♀️
     In this tutorial, we show you how to detect some outliers from QC features, and how to use the **model output
     thumbnails** to diagnose the problem behind these outlier slides.
 
 
     ## Loading the data
-    We load the `RELATIVE_AREA_<qc_cls>` for each QC class in the `{config.MODEL_SETTINGS_FILENAME}` file.
+    The `qc_stats` table holds one row per slide and QC region. We take the `AREA_FRACTION` of each QC region: the
+    fraction (between 0 and 1) of the tissue area it covers. The region `No Tissue`, the area outside the tissue, has no
+    fraction, so we leave it out.
+
+    We pivot the table to one row per slide and one column per QC region.
     """)
 
 
 @app.cell
-def _(config, df, hf_hub_download, utils):
-    # Load model output class settings
-    model_settings_path = hf_hub_download(
-        repo_id=config.REPO_ID, filename=config.MODEL_SETTINGS_FILENAME, repo_type="dataset"
-    )
-    model_variables = utils.load_munch(model_settings_path)
-
-    # Find all QC columns by looking over the QC classes and QC features
-    qc_columns = [utils.to_allcaps(f"RELATIVE_AREA_{_cls}") for _cls in model_variables["qc_cls"]]
-
-    df_qc = df[qc_columns]
+def _(config, data_loading, df_qc_long):
+    # One row per slide, one column per QC region
+    _in_tissue = df_qc_long[df_qc_long[config.QC_REGION] != "No Tissue"]
+    df_qc = data_loading.to_wide(_in_tissue, values="AREA_FRACTION", columns=config.QC_REGION)
     df_qc
     return (df_qc,)
 
@@ -101,8 +88,8 @@ def _(mo):
     mo.md(r"""
     ## Pre-processing
 
-    The magnitude of the QC features can vary between very large numbers (`RELATIVE_AREA_VALID_TISSUE`) and small
-    numbers (`RELATIVE_AREA_MARKER`), so standardization of the features is necessary.
+    The magnitude of the QC features can vary between large numbers (`Valid Tissue`) and small numbers
+    (`Marker`), so standardization of the features is necessary.
 
     Additionally, we replace any `NaN` values with zero to allow sklearn estimators to process empty features.
     """)
@@ -166,13 +153,14 @@ def _(qc_normalized, styling_utils, y):
 
 
 @app.cell
-def _(df, labels, mo):
+def _(df_qc, labels, mo):
     md = mo.md(f"""## QC segmentation
     To find out why these slides are marked as outliers, let's have a look at the QC segmentation maps our outliers.
-    Select a slide from the dropdown for visual inspection. The average relative area for `Valid tissue` in these slides
-    is {round(df["RELATIVE_AREA_VALID_TISSUE"].mean())}%. We expect our outliers to have large invalid tissue regions.
+    Select a slide from the dropdown for visual inspection. On average, `Valid Tissue` covers
+    {df_qc["Valid Tissue"].mean():.0%} of the tissue in these slides. We expect our outliers to have large invalid
+    tissue regions.
     """)  # ruff: ignore[hardcoded-sql-expression]
-    outliers = list(df[labels == "outlier"].TCGA_FILE_NAME)
+    outliers = list(df_qc.index[labels == "outlier"])
     dropdown = mo.ui.dropdown(options=outliers, value=outliers[0])
 
     mo.vstack([md, dropdown])
@@ -180,13 +168,8 @@ def _(df, labels, mo):
 
 
 @app.cell
-def _(config, dropdown, hf_hub_download, hf_token, mo):
-    img_path = hf_hub_download(
-        repo_id=config.REPO_ID,
-        filename=f"data/{config.DEFAULT_INDICATION}/thumbnails/{dropdown.value}/tissue_qc.png",
-        repo_type="dataset",
-        token=hf_token.value or None,
-    )
+def _(data_loading, dropdown, hf_token, mo):
+    img_path = data_loading.download_per_slide_file(dropdown.value, "tissue_qc.png", token=hf_token.value)
 
     mo.image(img_path, style={"height": "100%", "width": "auto"})
 

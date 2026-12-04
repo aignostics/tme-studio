@@ -41,9 +41,9 @@ def _(mo):
 
 
     ### What is OpenTME?
-    OpenTME is the output of comprehensive tumor-microenvironment analysis of the full TCGA dataset using
-    [Atlas H&E-TME](https://www.aignostics.com/products/he-tme-profiling-product). You can find the dataset on
-    [Hugging Face](https://huggingface.co/datasets/Aignostics/OpenTME) 🤗.
+    OpenTME is the output of comprehensive tumor-microenvironment analysis of TCGA using
+    [HETA](https://www.aignostics.com/life-sciences/heta) (H&E Tissue Analysis), Aignostics' computational pathology
+    application. You can find the dataset on [Hugging Face](https://huggingface.co/datasets/Aignostics/OpenTME) 🤗.
 
 
     This tutorial is part of the [`TME Studio 🎨`](https://github.com/aignostics/tme-studio)
@@ -78,24 +78,26 @@ def _(config, mo):
     mo.md(rf"""
     # What's inside OpenTME?
 
-    OpenTME contains data for 5 indications: bladder cancer, breast cancer, liver cancer, colorectal cancer, and lung
-    cancer.
+    OpenTME contains data for {len(config.INDICATIONS)} indications: bladder, breast, colorectal, head and neck, liver,
+    lung, ovarian, pancreatic, prostate and stomach cancer.
 
-    For each indication in TCGA, OpenTME contains the following (see directory tree below):
-    * `tme_features_RUO.csv`: contains the OpenTME features.
-    * A folder `thumbnails` containing, for each WSI, a folder `<TCGA_FILENAME>` containing a set of thumbnails,
-          one being the WSI itself, and three visualizing the Aignostics' Atlas H&E TME model outputs,
-          allowing you to verify the model predictions:
+    For each indication, OpenTME contains the following (see directory tree below):
+    * A folder `combined_features` with the readout tables: one `.csv` file per table, holding the rows of all
+      slides of the indication. The workbook `HETA Readouts_RUO.xlsx` holds the same tables, one per worksheet.
+    * A folder `per_slide_results` containing, for each WSI, a folder `<TCGA_FILE_NAME>` with the readouts of that
+      slide in `HETA Readouts_RUO.xlsx`, and a set of thumbnails: one being the WSI itself, and five visualizing the
+      outputs of the HETA models, allowing you to verify the model predictions:
       * `wsi.png`: The TCGA WSI at 42 mpp.
-      * `tissue_qc.png`: A plot showing the output of the tissue quality control model.
-      * `tissue_segmentation.png`: A plot showing the output of the tissue segmentation model.
-      * `cell_classification.png`: A plot of the cell classification model output, showing cell centers colored
+      * `tissue_qc.png`: The output of the tissue quality control model.
+      * `tissue_segmentation.png`: The output of the tissue segmentation model.
+      * `cell_classification.png`: The output of the cell classification model, showing cell centers colored
           by cell type.
+      * `tumor_zones.png`: The tumor zones: tumor core, inner and outer invasive margin, and extratumoral tissue.
+      * `tertiary_lymphoid_structures.png`: The detected mature and immature tertiary lymphoid structures (TLS).
 
     OpenTME additionally contains a `settings/` folder, containing
-    * `{config.MODEL_SETTINGS_FILENAME}`: All model settings such as the availale output classes in
-      `model_output_classes.yaml`
-    * `{config.FEAT_SETTINGS_FILENAME}`: The available features in OpenTME.
+    * `{config.MODEL_SETTINGS_FILENAME}`: The output classes of the HETA models, such as all tissue types.
+    * `{config.FEAT_SETTINGS_FILENAME}`: The readout tables, with their key columns and features.
     """)
 
 
@@ -106,23 +108,32 @@ def _(mo):
     OpenTME/
     |-- data/
         |-- indication A/
-            |-- tme_features_RUO.csv
-            |-- thumbnails/
+            |-- combined_features/
+                |-- HETA Readouts_RUO.xlsx
+                |-- whole_slide_stats_RUO.csv
+                |-- qc_stats_RUO.csv
+                |-- tissue_segmentation_stats_RUO.csv
+                |-- cell_aggregates_RUO.csv
+                |-- ...
+            |-- per_slide_results/
                 |-- TCGA-XX.../
+                    |-- HETA Readouts_RUO.xlsx
                     |-- wsi.png
                     |-- tissue_qc.png
                     |-- tissue_segmentation.png
                     |-- cell_classification.png
+                    |-- tumor_zones.png
+                    |-- tertiary_lymphoid_structures.png
                 |-- TCGA-YY.../
                 |-- TCGA-ZZ.../
                 |-- ...
         |-- indication B/
-            |-- tme_features_RUO.csv
-            |-- thumbnails/
+            |-- combined_features/
+            |-- per_slide_results/
         |-- indication C/
         |-- ...
     |-- settings/
-        |-- model_output_classes.yaml
+        |-- model_variables.yaml
         |-- tme_features.yaml
     ```
     """)
@@ -148,43 +159,40 @@ def _(config, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    # `tme_features_RUO.csv`
+    # Readout tables
 
-    Each row in the `tme_features_RUO.csv` files relates to one slide. Let's load the features for the selected
-    indication and view what's inside...
+    The readouts are organized in tables, such as `tissue_segmentation_stats`: area and shape of each tissue type.
+    All tables are in *long format*: each row holds one slide and one combination of the table's *key columns*.
+    In `tissue_segmentation_stats`, the key column is `TISSUE_TYPE`, so there is one row per slide and tissue type.
+
+    Every row starts with the TCGA identifiers of its slide, such as `TCGA_FILE_NAME`.
+    Let's load `tissue_segmentation_stats` for the selected indication and view what's inside...
     """)
 
 
 @app.cell
 def _(config, hf_token, indication_selector):
-    import pandas as pd
-    from huggingface_hub import hf_hub_download
+    from aignostics_tme_studio.utils import data_loading
 
-    from aignostics_tme_studio.utils import utils
-
-    path = hf_hub_download(
-        repo_id=config.REPO_ID,
-        filename=utils.get_features_file_for_indication(indication_selector.value),
-        repo_type="dataset",
-        token=hf_token.value or None,
+    df = data_loading.load_table(
+        config.Table.TISSUE_SEGMENTATION_STATS, indication=indication_selector.value, token=hf_token.value
     )
-    df = pd.read_csv(path)
     df
-    return df, hf_hub_download, pd, utils
+    return data_loading, df
 
 
 @app.cell(hide_code=True)
-def _(df, mo):
+def _(config, df, mo):
     _md = mo.md(f"""
     # Thumbnails
 
     The thumbnails for each slide and its model outputs can be downloaded from the path
-    `{{indication}}/thumbnails/{{TCGA_SLIDE_NAME}}/{{image name}}.png`
+    `data/{{indication}}/per_slide_results/{{TCGA_FILE_NAME}}/{{image name}}.png`
 
-    Let's have a look at the thumbnails for the first slide in the dataframe, `{df.iloc[0].TCGA_FILE_NAME}`.
+    Let's have a look at the thumbnails for the first slide in the dataframe, `{df.iloc[0][config.SLIDE_ID]}`.
     """)
     dropdown = mo.ui.dropdown(
-        options=["wsi", "tissue_qc", "tissue_segmentation", "cell_classification"],
+        options={filename.removesuffix(".png"): filename for filename in config.THUMBNAIL_FILES},
         label="Select image to display",
         value="wsi",
     )
@@ -194,20 +202,12 @@ def _(df, mo):
 
 
 @app.cell
-def _(
-    config,
-    df,
-    dropdown,
-    hf_hub_download,
-    hf_token,
-    indication_selector,
-    mo,
-):
-    img_path = hf_hub_download(
-        repo_id=config.REPO_ID,
-        filename=f"data/{indication_selector.value}/thumbnails/{df.iloc[0].TCGA_FILE_NAME}/{dropdown.value}.png",
-        repo_type="dataset",
-        token=hf_token.value or None,
+def _(config, data_loading, df, dropdown, hf_token, indication_selector, mo):
+    img_path = data_loading.download_per_slide_file(
+        df.iloc[0][config.SLIDE_ID],
+        dropdown.value,
+        indication=indication_selector.value,
+        token=hf_token.value,
     )
 
     mo.image(img_path, style={"width": "auto", "height": "100%"})
@@ -220,9 +220,9 @@ def _(config, mo):
 
     The `settings/` folder contains two files.
 
-    - `{config.MODEL_SETTINGS_FILENAME}` lists the output classes of the individual Atlas H&E-TME models.
+    - `{config.MODEL_SETTINGS_FILENAME}` lists the output classes of the individual HETA models.
 
-    - `{config.FEAT_SETTINGS_FILENAME}` lists all available cell features.
+    - `{config.FEAT_SETTINGS_FILENAME}` lists all readout tables, with their key columns and features.
 
     You will learn how to use these files in
     [tutorial 2 - description of all OpenTME features](
@@ -238,17 +238,10 @@ def _(config, mo):
 
 
 @app.cell
-def _(config, hf_hub_download, hf_token, utils):
+def _(data_loading, hf_token):
     # Load model output class settings
-    model_settings_path = hf_hub_download(
-        repo_id=config.REPO_ID,
-        filename=config.MODEL_SETTINGS_FILENAME,
-        repo_type="dataset",
-        token=hf_token.value or None,
-    )
-    model_variables = utils.load_munch(model_settings_path)
+    model_variables = data_loading.load_model_variables(token=hf_token.value)
     model_variables["tissue_cls"]
-    return (model_variables,)
 
 
 @app.cell(hide_code=True)
@@ -261,50 +254,25 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    Let's find all the tissue areas! The tissue areas can be found in columns `RELATIVE_AREA_{tissue_cls}`
+    Let's plot the tissue areas! In `tissue_segmentation_stats`, the column `AREA_FRACTION` holds the area of each
+    tissue type as a fraction (between 0 and 1) of the summed area of all tissue types.
 
-    We replace the placeholder `{tissue_cls}` by the values in `model_variables["tissue_cls"]` (the list of
-    available tissue classed in the OpenTME dataset we loaded in the cell above).
-    With this, we can find the respective feature column in the dataframe for each available tissue type.
+    Because the table is in long format, we can plot it directly: one box per value of the key column
+    `TISSUE_TYPE`, showing the distribution over all slides in the dataset.
     """)
 
 
 @app.cell
-def _(df, model_variables, utils):
-    # Find all relative tissue area columns by looking over the tissue classes
-    columns = []
-    for _cls in model_variables["tissue_cls"]:
-        # Replace the placeholder by the tissue classes
-        column = f"RELATIVE_AREA_{utils.to_allcaps(_cls)}"
-
-        # Columns are always uppercase
-        columns.append(column)
-    df[columns]
-    return (columns,)
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ### Let's plot our features!
-
-    Now we have found our feature columns, we can plot the distribution over all slides in the dataset.
-    """)
-
-
-@app.cell
-def _(columns, df, pd):
+def _(config, df):
     import plotly.express as px
 
-    # Plotly expects dataframes in long form
-    df_melt = pd.melt(df[columns], var_name="Tissue Class", value_name="Relative Area")
-    px.box(df_melt, x="Tissue Class", y="Relative Area")
+    px.box(df, x=config.TISSUE_TYPE, y="AREA_FRACTION", labels={"AREA_FRACTION": "Area fraction"})
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    And that's it! You find details on how to find columns for each feature type in
+    And that's it! You find details on all readout tables in
     [tutorial 2 - description of all OpenTME features](
           /?file=src/aignostics_tme_studio/notebooks/tutorials/2_description_opentme_features.py)
     """)

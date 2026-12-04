@@ -9,10 +9,11 @@ from plotly import graph_objects as go
 
 from aignostics_tme_studio.styling import styling_utils
 
-COLUMN_DENSITY_STROMA = "CELL_DENSITY_LYMPHOCYTE_IN_STROMA"
-COLUMN_DENSITY_CARCINOMA = "CELL_DENSITY_LYMPHOCYTE_IN_CARCINOMA"
-COLUMN_RATIO_STROMA = "CELL_PERCENTAGE_LYMPHOCYTE_IN_STROMA"
-COLUMN_RATIO_CARCINOMA = "CELL_PERCENTAGE_LYMPHOCYTE_IN_CARCINOMA"
+# Curated immune contexture features. Lymphocytes in stroma and carcinoma, within the whole tumor region.
+COLUMN_DENSITY_STROMA = "TIL_DENSITY_STROMA"
+COLUMN_DENSITY_CARCINOMA = "TIL_DENSITY_CARCINOMA"
+COLUMN_FRACTION_STROMA = "TIL_FRACTION_STROMA"
+COLUMN_FRACTION_CARCINOMA = "TIL_FRACTION_CARCINOMA"
 PHENOTYPE_COLUMN = "Tumor immune phenotype"
 
 
@@ -31,19 +32,19 @@ class TIPClassifier:
         df: pd.DataFrame,
         carcinoma_thresh: float,
         stroma_thresh: float,
-        metric: Literal["Density", "Percentage "] = "Density",
+        metric: Literal["Density", "Fraction"] = "Density",
     ) -> None:
         """Initialize the Tumor Immune Phenotype (TIP) classifier.
 
         Args:
-            df: The dataframe containing the expected columns with lymphocyte densities
-                inside carcinoma and stroma regions.
+            df: The curated immune contexture features in wide format, one row per slide, holding
+                the TIL density and fraction columns of carcinoma and stroma.
             carcinoma_thresh: Slide is classified as inflamed if lymphocyte density
                 inside carcinoma is above this value.
             stroma_thresh: Slide is classified as excluded if not inflamed, and
                 lymphocyte density in stroma is above this value.
             metric: Metrics to use to determine presence of lymphocytes inside
-                carcinoma and stroma regions. Supported values are "Density" and "Percentage".
+                carcinoma and stroma regions. Supported values are "Density" and "Fraction".
 
         Raises:
             ValueError: if an unsupported metric is provided.
@@ -52,11 +53,11 @@ class TIPClassifier:
         if metric == "Density":
             self.values_carcinoma = df[COLUMN_DENSITY_CARCINOMA]
             self.values_stroma = df[COLUMN_DENSITY_STROMA]
-        elif metric == "Percentage":
-            self.values_carcinoma = df[COLUMN_RATIO_CARCINOMA]
-            self.values_stroma = df[COLUMN_RATIO_STROMA]
+        elif metric == "Fraction":
+            self.values_carcinoma = df[COLUMN_FRACTION_CARCINOMA]
+            self.values_stroma = df[COLUMN_FRACTION_STROMA]
         else:
-            msg = f"Unsupported metric {metric}. Supported metrics are 'Density' and 'Percentage'."
+            msg = f"Unsupported metric {metric}. Supported metrics are 'Density' and 'Fraction'."
             raise ValueError(msg)
 
         self.set_thresholds(carcinoma_thresh=carcinoma_thresh, stroma_thresh=stroma_thresh)

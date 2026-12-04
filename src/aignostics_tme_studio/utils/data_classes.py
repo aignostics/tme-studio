@@ -5,19 +5,31 @@ from attr import dataclass
 
 @dataclass
 class Feature:
-    """Feature, with name and unit."""
+    """Feature: a value column of a readout table, with a readable name and unit."""
 
+    column: str
     name: str
-    formatter: str
     unit: str | None
 
     def __str__(self) -> str:
-        """Format stat as string, using name and unit.
+        """Format feature as string, using name and unit.
 
         Returns:
-            Label string, e.g. "Relative area (%)" or "Region count".
+            Label string, e.g. "Cell density (cells/mm²)" or "Region count".
         """
-        y_label = self.name
+        label = self.name
         if self.unit is not None:
-            y_label += f" ({self.unit})"
-        return y_label
+            label += f" ({self.unit})"
+        return label
+
+
+@dataclass
+class TableSpec:
+    """Description of a long-format readout table.
+
+    Each row of the table holds one slide and one combination of values of the `keys` columns.
+    """
+
+    description: str
+    keys: list[str]
+    features: list[Feature]
