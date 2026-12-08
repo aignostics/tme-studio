@@ -39,10 +39,10 @@ class TIPClassifier:
         Args:
             df: The curated immune contexture features in wide format, one row per slide, holding
                 the TIL density and fraction columns of carcinoma and stroma.
-            carcinoma_thresh: Slide is classified as inflamed if lymphocyte density
-                inside carcinoma is above this value.
-            stroma_thresh: Slide is classified as excluded if not inflamed, and
-                lymphocyte density in stroma is above this value.
+            carcinoma_thresh: Slide is classified as inflamed if the lymphocyte density (or fraction,
+                see `metric`) inside carcinoma is above this value.
+            stroma_thresh: Slide is classified as excluded if not inflamed, and the lymphocyte
+                density (or fraction) in stroma is above this value.
             metric: Metrics to use to determine presence of lymphocytes inside
                 carcinoma and stroma regions. Supported values are "Density" and "Fraction".
 
@@ -99,7 +99,7 @@ class TIPClassifier:
     def plot_tip_classification(self) -> go.Figure:
         """Plot TIP classification of each slide.
 
-        Plots each slide's lymphocyte density in carcinoma and stroma regions,
+        Plots each slide's lymphocyte density or fraction (see `metric`) in carcinoma and stroma regions,
         highlighting inflamed, excluded and desert tumors with different colors.
 
 

@@ -147,7 +147,8 @@ class FeatureSelector:
         """Create dropdowns to select the feature and a value for each key column but `x_key`.
 
         Returns:
-            One dropdown per key column, plus the feature dropdown.
+            The feature dropdown and one dropdown per key column but `x_key`, keyed by
+            `FEATURE_DROPDOWN` and the key column.
         """
         features = {feature.name: feature for feature in self.spec.features}
         default_feature = next(

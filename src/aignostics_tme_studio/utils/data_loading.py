@@ -55,8 +55,13 @@ def load_table(
 def load_curated_features(indication: str = config.DEFAULT_INDICATION, token: str | None = None) -> pd.DataFrame:
     """Load the four curated feature tables of one indication into one table.
 
+    Args:
+        indication: The indication, one of `config.INDICATIONS`.
+        token: Hugging Face access token, see `download`.
+
     Returns:
-        One row per slide and curated feature, with columns FEATURE, VALUE, UNIT and DESCRIPTION.
+        One row per slide and curated feature, with columns FEATURE, VALUE, UNIT, DESCRIPTION and
+        DATA_SOURCE. Pivot it to one row per slide with `to_wide(df, values=VALUE, columns=FEATURE)`.
     """
     return pd.concat(
         [load_table(table, indication=indication, token=token) for table in config.CURATED_TABLES],
@@ -65,7 +70,10 @@ def load_curated_features(indication: str = config.DEFAULT_INDICATION, token: st
 
 
 def load_model_variables(token: str | None = None) -> munch.Munch:
-    """Load the output classes of the HETA models.
+    """Load the output classes of the HETA models from `settings/model_variables.yaml`.
+
+    Args:
+        token: Hugging Face access token, see `download`.
 
     Returns:
         The class names, keyed by class type, e.g. "cell_cls" or "tissue_cls".
@@ -74,7 +82,10 @@ def load_model_variables(token: str | None = None) -> munch.Munch:
 
 
 def load_table_specs(token: str | None = None) -> dict[str, TableSpec]:
-    """Load the description of each readout table.
+    """Load the description of each readout table from `settings/tme_features.yaml`.
+
+    Args:
+        token: Hugging Face access token, see `download`.
 
     Returns:
         The key columns and features of each table, keyed by table name.

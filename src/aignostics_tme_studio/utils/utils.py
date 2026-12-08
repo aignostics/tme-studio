@@ -1,4 +1,4 @@
-"""Helpers to load feature definitions from YAML and format their names and colors."""
+"""Helpers to load the OpenTME settings files from YAML, and to convert colors."""
 
 import munch
 import yaml

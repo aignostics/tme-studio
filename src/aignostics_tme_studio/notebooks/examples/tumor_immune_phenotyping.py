@@ -138,8 +138,8 @@ def _(df, dropdown, mo, tip_classification):
         step=1e-5,
         value=stroma_col.median(),
     )
-    _md = mo.md("""Use the sliders below to select a threshold for the lymphocyte densities in carcinoma and stroma,
-    and see how this classifies your slide into the tumor immune phenotypes.""")
+    _md = mo.md("""Use the sliders below to select a threshold for the lymphocyte density (or fraction)
+    in carcinoma and stroma, and see how this classifies your slide into the tumor immune phenotypes.""")
     mo.vstack([_md, carcinoma_thresh, stroma_thresh])
     return carcinoma_thresh, stroma_thresh
 
