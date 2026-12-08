@@ -41,6 +41,10 @@ if [ -e .git ]; then
 fi
 """
 
+[lock_github_actions]
+description = "Update .github/workflows/actions.lock after you change a workflow"
+run = "gh-actions-lock --no-interactive --migrate-local-actions --no-narrow"
+
 [clean]
 description = "Clean build artifacts and caches"
 run = """
@@ -77,6 +81,7 @@ fi
 description = "Update from copier template"
 run = """
 copier update --trust --skip-answered --skip-tasks
+mise run lock_github_actions
 mise run lint
 mise run audit
 """

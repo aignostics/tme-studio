@@ -4,8 +4,11 @@ on:
   workflow_call:
 
 
+permissions: {}
+
 jobs:
   package_publish:
+    name: package_publish
     runs-on: ubuntu-latest
     # `pypi` environment gates this job: it pauses on the v* tag until a required
     # reviewer (a tme-studio admin, configured in repo Settings > Environments)
@@ -15,14 +18,14 @@ jobs:
       name: pypi
       url: https://pypi.org/project/aignostics-tme-studio/
     permissions:
-      contents: write
-      packages: read
-      id-token: write
+      contents: write # creates the GitHub release
+      id-token: write # trusted publishing to PyPI
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Dev Environment
         uses: $/.github/actions/setup-dev-env
@@ -63,6 +66,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create ${{ github.ref_name }} ./dist/* ./reports/* \
+          gh release create "$GITHUB_REF_NAME" ./dist/* ./reports/* \
             --notes-file RELEASE_NOTES.md \
-            --title "${{ github.ref_name }}"
+            --title "$GITHUB_REF_NAME"

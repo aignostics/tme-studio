@@ -6,16 +6,24 @@ on:
   # blocks the PR forever. On a PR without workflow changes, pinact and actionlint find nothing.
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
 jobs:
   lint-workflows:
     name: Lint workflow files
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: write # pinact and reviewdog post review comments
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Check action pins
         id: pinact

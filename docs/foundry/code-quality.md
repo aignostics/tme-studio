@@ -70,8 +70,10 @@ mise run audit --severity MEDIUM,HIGH,CRITICAL
 ```
 
 Upgrade the package to its fixed version where there is one. To accept a finding
-instead, add its ID to `.trivyignore` with a comment saying why it does not apply,
-and optionally an expiry (`exp:YYYY-MM-DD`) so it gets reviewed again.
+instead, add its ID to `.trivyignore` with a comment that says why it does not apply
+and gives a ticket number, and an expiry (`exp:YYYY-MM-DD`) so it gets reviewed again.
+The CISO team (`@aignostics/security`) owns `.trivyignore` in `.github/CODEOWNERS`
+and approves each change to it.
 
 ### What the SBOMs say
 
@@ -180,7 +182,8 @@ Run them on all files: `mise run pre_commit_run_all`, `mise run pre_push_run_all
 |------|-------------|
 | `mise run install` | Sync all dependencies (`uv sync --all-extras`) + install pre-commit hooks |
 | `mise run setup` | Post-generation setup (runs once, from copier) |
-| `mise run update_from_template` | Merge the latest foundry-python release, then lint and audit |
+| `mise run update_from_template` | Merge the latest foundry-python release, update the actions lockfile, then lint and audit |
+| `mise run lock_github_actions` | Update `.github/workflows/actions.lock` after you change a workflow |
 | `mise run clean` | Remove all build artifacts and caches |
 
 ### Code Quality

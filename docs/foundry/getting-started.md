@@ -18,7 +18,7 @@ This project was scaffolded using [foundry-python](https://github.com/aignostics
 | **CI/CD** | [GitHub Actions](https://github.com/features/actions), [act](https://github.com/nektos/act) (run locally), actionlint and pinact (workflow lint) |
 | **Security** | [trivy](https://trivy.dev/) (vulnerabilities, licenses, CycloneDX/SPDX SBOMs), Dependabot alerts, daily scheduled audit |
 | **Dependencies** | [Renovate](https://github.com/renovatebot/renovate) (updates, 5-day minimum release age) |
-| **AI Assistance** | `AGENTS.md` files, [Claude Code](https://docs.claude.com/en/docs/claude-code/github-actions) PR reviews (`claude` label) |
+| **AI Assistance** | `AGENTS.md` files |
 
 ---
 
@@ -132,7 +132,6 @@ These services are active automatically at the organisation level:
 | [Sentry](https://sentry.io/) | Error monitoring | Org-level integration; scans PRs automatically |
 | [Ox Security](https://app.ox.security/) | Supply chain security | Org-level integration; scans PRs automatically |
 | [Dependabot](https://github.com/aignostics/tme-studio/settings/security_analysis) | Dependency vulnerability alerts | Enabled by default via enterprise policy |
-| [Claude Code](https://github.com/aignostics/tme-studio/actions) | AI-powered PR reviews (`claude` label) | Workload identity federation via org-level `ANTHROPIC_*` variables; no setup required |
 
 ### Renovate
 

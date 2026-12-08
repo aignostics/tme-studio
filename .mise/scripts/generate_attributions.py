@@ -66,7 +66,7 @@ def _installed_metadata(name: str) -> dict[str, str]:
         return {
             "Author": meta.get("Author") or meta.get("Author-email") or "",
             "Description": meta.get("Summary") or "",
-            "License": meta.get("License") or "UNKNOWN",
+            "License": meta.get("License-Expression") or meta.get("License") or "UNKNOWN",
             "LicenseText": _read_dist_file(dist, ("LICENSE", "LICENCE", "COPYING")),
             "Maintainer": meta.get("Maintainer") or meta.get("Maintainer-email") or "",
             "Name": meta.get("Name") or name,

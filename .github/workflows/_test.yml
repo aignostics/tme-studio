@@ -10,20 +10,22 @@ concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
 
+permissions: {}
+
 jobs:
   test:
+    name: test
     runs-on: ubuntu-latest
     permissions:
-      attestations: write
-      checks: write
+      checks: write # the test reporter creates a check run with the results
       contents: read
-      packages: write
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Dev Environment
         uses: $/.github/actions/setup-dev-env

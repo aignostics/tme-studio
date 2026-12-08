@@ -17,4 +17,8 @@ src/                @aignostics/tme-studio-admins
 # Tests
 tests/              @aignostics/tme-studio-admins
 
+# Vulnerability exceptions: the CISO team approves every change to .trivyignore.
+# The last matching line wins, so this overrides the default owners above.
+.trivyignore        @aignostics/security
+
 # Reference: <https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners>

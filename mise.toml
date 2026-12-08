@@ -1,5 +1,7 @@
 [tools]
 act = "0.2.99"
+# The release assets are bare binaries named only by platform (linux-amd64), so mise needs the name.
+"github:github/gh-actions-lock" = { version = "0.5.1", bin = "gh-actions-lock" }
 "github:minamijoyo/hcledit" = "v0.2.19"
 gh = "2.106.0"
 jq = "1.8.2"

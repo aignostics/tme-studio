@@ -119,6 +119,17 @@
   // addLabels above adds "renovate" and the manager name to these.
   "labels": ["bot", "dependencies"],
 
+  // From foundry-python: the mise file tasks pin packages in their shebangs.
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Packages pinned with `uvx --with NAME==VERSION` in the shebangs of mise file tasks",
+      "managerFilePatterns": ["/^\\.mise/tasks/.+/"],
+      "matchStrings": ["--with (?<depName>[A-Za-z0-9._-]+)==(?<currentValue>[^\\s\"]+)"],
+      "datasourceTemplate": "pypi"
+    }
+  ],
+
   "packageRules": [
     {
       // Ensures inline comments always show the full vX.Y.Z tag (e.g. '# v5.0.0') instead of

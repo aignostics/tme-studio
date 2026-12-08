@@ -52,7 +52,9 @@ repos:
     hooks:
       - id: detect-secrets
         args: ["--baseline", ".secrets.baseline"]
-        additional_dependencies: ["gibberish-detector"]
+        # Renovate updates additional_dependencies only with an explicit language.
+        language: python
+        additional_dependencies: ["gibberish-detector==0.1.1"]
   - repo: https://github.com/commitizen-tools/commitizen
     rev: fb3d172721d67324b2b85cce07abe9caa3cea492  # frozen: v4.20.1
     hooks:
