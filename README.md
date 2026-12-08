@@ -29,7 +29,9 @@ You can choose to either
 ## What is OpenTME?
 OpenTME is an open-source project by [Aignostics](https://aignostics.com) that provides academic researchers with pre-computed quantitative TME (Tumor Micro-Environment) features across H&E-stained Whole-Slide Images (WSIs) from The Cancer Genome Atlas (TCGA). It provides comprehensive spatial outputs characterizing key cellular and tissue components of the TME, including cancer cells, immune cells, and stromal features, as well as their relationships within the tissue architecture.
 
-All outputs were generated using [Atlas H&E-TME](https://www.aignostics.com/products/he-tme-profiling-product), Aignostics' AI-powered computational pathology application for the automated identification and quantification of TME features in FFPE H&E-stained tissue samples.
+OpenTME v2.0 covers 10 indications: bladder, breast, colorectal, head and neck, liver, lung, ovarian, pancreatic, prostate and stomach cancer. Besides tissue quality control, tissue segmentation and cell classification, it includes tumor zones, tertiary lymphoid structures (TLS) and curated features describing tumor composition, cell morphology and proliferation, immune contexture and vascularization.
+
+All outputs were generated using [HETA](https://www.aignostics.com/life-sciences/heta) (H&E Tissue Analysis), Aignostics' AI-powered computational pathology application for the automated identification and quantification of TME features in FFPE H&E-stained tissue samples.
 
 
 ## What is TME Studio?
