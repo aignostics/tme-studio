@@ -26,7 +26,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Dev Environment
-        uses: ./.github/actions/setup-dev-env
+        uses: $/.github/actions/setup-dev-env
 
       - name: Release version check
         if: startsWith(github.ref, 'refs/tags/v')
@@ -45,7 +45,7 @@ jobs:
           echo "Development build - Current version in pyproject.toml: $TOML_VERSION"
 
       - name: Test / Unit
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           test-type: unit
           mise-task: test:unit
@@ -53,7 +53,7 @@ jobs:
           commit-message: ${{ github.event.head_commit.message }}
 
       - name: Test / Integration
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           test-type: integration
           mise-task: test:integration
@@ -61,15 +61,20 @@ jobs:
           commit-message: ${{ github.event.head_commit.message }}
 
       - name: Test / E2E
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           test-type: e2e
           mise-task: test:e2e
           skip-marker: skip:test:e2e
           commit-message: ${{ github.event.head_commit.message }}
 
+      - name: Test / Coverage floor
+        # Skipped with any skip:test:* marker or label: partial coverage would fail for the wrong reason.
+        if: ${{ !contains(format('{0} {1}', github.event.head_commit.message, join(github.event.pull_request.labels.*.name, ' ')), 'skip:test:') }}
+        run: mise run test:coverage
+
       - name: Test / Unit (lowest-direct)
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           test-type: unit
           mise-task: test:lowest_direct
@@ -77,7 +82,7 @@ jobs:
           commit-message: ${{ github.event.head_commit.message }}
 
       - name: Test / Unit (all supported Python versions)
-        uses: ./.github/actions/run-tests
+        uses: $/.github/actions/run-tests
         with:
           test-type: unit
           mise-task: test:python_versions
@@ -94,7 +99,11 @@ jobs:
 
       - name: SonarQube Scan
         if: ${{ !cancelled() && (env.GITHUB_WORKFLOW_RUNTIME != 'ACT') }}
-        uses: SonarSource/sonarqube-scan-action@d209202bc7d53ff1cc128f7f907dac145c9d6ae9 # v8.3.0
+        uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          # On pull requests, wait for the SonarCloud quality gate and fail this job if it is red, so
+          # its conditions (e.g. coverage on new code) block the merge. Conditions live in SonarCloud.
+          args: ${{ github.event_name == 'pull_request' && '-Dsonar.qualitygate.wait=true' || '' }}
