@@ -8,7 +8,7 @@ jq = "1.8.2"
 # a fixed certifi.
 "pipx:keyring" = { version = "25.7.0", uvx_args = "--with keyrings.google-artifactregistry-auth --with certifi>=2026.10.19" }
 trivy = "0.77.0"
-uv = "0.13.12"
+uv = "0.13.13"
 
 [env]
 # uv's private-registry login: gcloud's token when there is one, else uv's keyring
