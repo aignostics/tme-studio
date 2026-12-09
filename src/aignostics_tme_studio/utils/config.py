@@ -4,9 +4,8 @@ from enum import StrEnum
 
 REPO_ID = "aignostics/OpenTME"
 
-# Git revision of the OpenTME dataset on Hugging Face. Pin it to a commit to protect the notebooks from
-# breaking changes in future dataset releases.
-REVISION = "b88ec2c9a71c8035309fe187f5686d66e60871b4"  # pragma: allowlist secret (dataset commit hash)
+# Git revision of the OpenTME dataset on Hugging Face: a branch, tag or commit hash.
+REVISION = "main"
 
 INDICATIONS = [
     "bladder_cancer",

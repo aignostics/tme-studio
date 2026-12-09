@@ -46,7 +46,7 @@ def fixture_hub(tmp_path, monkeypatch) -> FakeHub:
 
 @pytest.mark.unit
 def test_load_table(hub) -> None:
-    """Test that a table is downloaded from the pinned revision of the dataset and read."""
+    """Test that a table is downloaded from the configured revision of the dataset and read."""
     df = data_loading.load_table(config.Table.CELL_AGGREGATES, indication=INDICATION, token="secret")  # ruff: ignore[hardcoded-password-func-arg]
 
     (call,) = hub.calls
