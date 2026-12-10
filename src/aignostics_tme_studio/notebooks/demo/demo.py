@@ -1,7 +1,7 @@
 # /// script
 # requires-python = ">=3.11,<3.15"
 # dependencies = [
-#     "aignostics-tme-studio",
+#     "aignostics-tme-studio>=0.5.0",
 #     "huggingface-hub",
 #     "lifelines",
 #     "marimo",
