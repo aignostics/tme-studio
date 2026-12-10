@@ -1,21 +1,21 @@
 # TME Studio code owners
 
 # Default owners for everything in the repo
-*                   @aignostics/tme-studio-admins
+*                   @aignostics/tme-studio-admins @aignostics/ds-bp
 
 # CI/CD and infrastructure
-.github/            @aignostics/tme-studio-admins
-noxfile.py          @aignostics/tme-studio-admins
-mise.toml           @aignostics/tme-studio-admins
+.github/            @aignostics/tme-studio-admins @aignostics/ds-bp
+noxfile.py          @aignostics/tme-studio-admins @aignostics/ds-bp
+mise.toml           @aignostics/tme-studio-admins @aignostics/ds-bp
 
 # Documentation
-*.md                @aignostics/tme-studio-admins
+*.md                @aignostics/tme-studio-admins @aignostics/ds-bp
 
 # Core source code
-src/                @aignostics/tme-studio-admins
+src/                @aignostics/tme-studio-admins @aignostics/ds-bp
 
 # Tests
-tests/              @aignostics/tme-studio-admins
+tests/              @aignostics/tme-studio-admins @aignostics/ds-bp
 
 # Vulnerability exceptions: the CISO team approves every change to .trivyignore.
 # The last matching line wins, so this overrides the default owners above.
