@@ -20,6 +20,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
+permissions: {}
+
 jobs:
 
   lint:
@@ -27,7 +29,6 @@ jobs:
     uses: ./.github/workflows/_lint.yml
     permissions:
       contents: read
-      packages: read
 
   audit:
     # Skip on pull_request:closed as merge commits also triggeres this and they share the same concurrency group
@@ -40,7 +41,6 @@ jobs:
       base_ref: ${{ github.base_ref }}
     permissions:
       contents: read
-      packages: read
 
   test:
     # Skip on pull_request:closed as merge commits also triggeres this and they share the same concurrency group
@@ -49,10 +49,8 @@ jobs:
       !(github.event_name == 'pull_request' && github.event.action == 'closed')
     uses: ./.github/workflows/_test.yml
     permissions:
-      attestations: write
-      checks: write
+      checks: write # the test reporter of the called job creates a check run with the results
       contents: read
-      packages: write
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
@@ -61,6 +59,5 @@ jobs:
     needs: [lint, audit, test]
     uses: ./.github/workflows/_package-publish.yml
     permissions:
-      contents: write
-      id-token: write
-      packages: read
+      contents: write # the called job creates the GitHub release
+      id-token: write # the called job publishes to PyPI with trusted publishing

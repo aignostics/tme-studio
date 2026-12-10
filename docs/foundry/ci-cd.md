@@ -10,9 +10,8 @@
 | `ci-cd.yml` | PR, push to `main`, version tags | lint → audit → test → publish |
 | `git-conventions.yml` | PR | Validates commit messages and PR titles |
 | `mise-lock-sync.yml` | PR (mise config changes) | Regenerates `mise.lock` on Linux and commits it to the PR branch (`mise lock` output depends on the host OS) |
-| `lint-workflows.yml` | PR (workflow or action changes) | actionlint, and pinact: every action pinned to a SHA with a version comment |
-| `labels-sync.yml` | Push to `main` | Syncs GitHub labels from `.github/labels.yml` |
-| `claude-code-automation-pr-review.yml` | PR with `claude` label | AI PR review |
+| `lint-workflows.yml` | PR | actionlint, and pinact: every action pinned to a SHA with a version comment |
+| `labels-sync.yml` | Push to `main` | Syncs GitHub labels from `.github/labels.yml`. Keeps labels that are not in the file, for example the labels that Renovate creates |
 | `audit-scheduled.yml` | Daily 06:00 UTC | Security audit with BetterStack heartbeat |
 | `test-scheduled-staging-daily.yml`, `test-scheduled-production-daily.yml` | Daily 12:00 UTC | `scheduled` tests against staging / production |
 | `bump.yml` | Manual (`mise run bump`) | Release: requires green CI on the commit → bump, tag, push |
@@ -24,7 +23,20 @@
 | `_lint.yml` | Ruff, Pyrefly, deptry, via the git hooks |
 | `_test.yml` | Unit, integration, E2E tests; coverage floor; SonarCloud scan (quality gate blocks pull requests) |
 | `_audit.yml` | Security scanning and SBOM generation. On PRs it scans the base branch too and fails only on findings the PR adds; on `main` it fails on any finding |
-| `_package-publish.yml` | Build, audit, publish to Artifact Registry, GitHub release |
+| `_package-publish.yml` | Build, audit, lowest-direct and highest SBOMs, publish to Artifact Registry, GitHub release |
+
+## Actions Lockfile
+
+`.github/workflows/actions.lock` pins every action of the workflows and of the local actions in `.github/actions/`. A step that is not in the lockfile cannot run ([workflow dependency lockfiles](https://docs.github.com/actions/concepts/security/workflow-dependency-lockfiles)).
+
+- After you change a workflow or a local action, run `mise run lock_github_actions` and commit the lockfile. Copier, `mise run update_from_template` and Renovate update it too.
+- Steps use local actions as `$/.github/actions/...`, so the lockfile covers the actions inside them.
+- Jobs call the reusable workflows as `$/.github/workflows/...`.
+
+## Workflow Rules
+
+- Each workflow sets `permissions: {}`. Each job lists only the scopes it uses, each with a short reason comment.
+- Checkouts set `persist-credentials: false`, unless a later step uses the git credential.
 
 ## GCP Authentication
 
@@ -85,7 +97,7 @@ mise run bump -- --increment major --prerelease rc  # e.g., 1.0.0 → 2.0.0-rc.0
 1. Requires a green `ci-cd.yml` run on the commit it releases
 2. Bumps version using Commitizen and updates CHANGELOG.md
 3. Creates git tag
-4. Pushes to remote (triggers publish workflow). If `main` moved on meanwhile, the push is rejected; re-run
+4. Pushes to remote (triggers publish workflow). The commit and the tag are pushed atomically: if `main` moved on meanwhile, the whole push is rejected and no tag is left behind; re-run
 
 ### Conventional Commits
 

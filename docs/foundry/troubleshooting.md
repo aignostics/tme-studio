@@ -5,7 +5,7 @@
 
 ## CI Fails After the First Push
 
-Complete [getting-started.md](getting-started.md). No per-repo secrets are needed: `SONAR_TOKEN`, GAR access (WIF) and the Claude and Slack tokens are org-level.
+Complete [getting-started.md](getting-started.md). No per-repo secrets are needed: `SONAR_TOKEN`, GAR access (WIF) and the Slack token are org-level.
 
 ## "Tests without a category marker" Usage Error
 

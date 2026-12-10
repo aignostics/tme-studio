@@ -70,8 +70,10 @@ mise run audit --severity MEDIUM,HIGH,CRITICAL
 ```
 
 Upgrade the package to its fixed version where there is one. To accept a finding
-instead, add its ID to `.trivyignore` with a comment saying why it does not apply,
-and optionally an expiry (`exp:YYYY-MM-DD`) so it gets reviewed again.
+instead, add its ID to `.trivyignore` with a comment that says why it does not apply
+and gives a ticket number, and an expiry (`exp:YYYY-MM-DD`) so it gets reviewed again.
+The CISO team (`@aignostics/security`) owns `.trivyignore` in `.github/CODEOWNERS`
+and approves each change to it.
 
 ### What the SBOMs say
 
@@ -108,7 +110,7 @@ The qualifier is what pins one of our packages to the registry it actually came
 from, so nothing downstream can resolve it against public PyPI and match a
 different package of the same name.
 
-Contents are production-only (`uv export --no-dev`): your test and lint tools are
+Contents are production-only (`uv export --no-default-groups`): your test and lint tools are
 not part of what you ship, and an SBOM that lists them is one an auditor has to
 argue with. `reports/audit-all.json` covers dev dependencies for vulnerabilities.
 
@@ -117,6 +119,10 @@ To see the difference on a real, two-dependency project, read
 and [`sbom-after.json`](https://github.com/aignostics/foundry-python/blob/main/tests/fixtures/sbom-after.json)
 in the template repository. They are unedited trivy output, and the test suite
 regenerates the second from the first, so they cannot go stale.
+
+Releases also carry `sbom-lowest-direct.json` and `sbom-highest.json`, which uv writes.
+The root-component and purl rules above apply to `sbom.json` only.
+uv names the root component after the project and adds the `repository_url` qualifier to non-PyPI packages.
 
 ### Security floors
 
@@ -176,7 +182,8 @@ Run them on all files: `mise run pre_commit_run_all`, `mise run pre_push_run_all
 |------|-------------|
 | `mise run install` | Sync all dependencies (`uv sync --all-extras`) + install pre-commit hooks |
 | `mise run setup` | Post-generation setup (runs once, from copier) |
-| `mise run update_from_template` | Merge the latest foundry-python release, then lint and audit |
+| `mise run update_from_template` | Merge the latest foundry-python release, update the actions lockfile, then lint and audit |
+| `mise run lock_github_actions` | Update `.github/workflows/actions.lock` after you change a workflow |
 | `mise run clean` | Remove all build artifacts and caches |
 
 ### Code Quality

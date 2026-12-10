@@ -117,10 +117,6 @@
   color: "614318"
 
 # AI Assistant Labels
-- name: claude
-  description: Trigger Claude Code automation
-  color: "b41d8f"
-
 - name: copilot
   description: GitHub Copilot related
   color: "e6dac6"

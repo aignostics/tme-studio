@@ -10,12 +10,19 @@ on:
         default: ""
   workflow_call:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
 jobs:
   bump:
+    name: bump
     runs-on: ubuntu-latest
     permissions:
-      actions: read
-      contents: write
+      actions: read # gh run list reads the CI result of this commit
+      contents: write # not narrowed: the push uses the app token, but only a release run can prove that read is enough
       id-token: write
     steps:
       - name: Generate GitHub App token
@@ -24,6 +31,7 @@ jobs:
         with:
           client-id: ${{ secrets.RELEASE_BOT_APP_ID }}
           private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write # pushes the version bump commit and tag to main
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,6 +39,7 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           ref: ${{ github.sha }}
           fetch-depth: 0
+          persist-credentials: true # the push step uses this credential
 
       - name: Setup Dev Environment
         uses: $/.github/actions/setup-dev-env
@@ -99,4 +108,4 @@ jobs:
         # rewrite tracked files after the commit and tag already exist.
         # HEAD:main: the checkout is the commit CI validated. If main moved on, the push is
         # rejected as non-fast-forward rather than releasing unvalidated commits; re-run.
-        run: git push --no-verify origin HEAD:main --tags
+        run: git push --no-verify --atomic origin HEAD:main --tags
