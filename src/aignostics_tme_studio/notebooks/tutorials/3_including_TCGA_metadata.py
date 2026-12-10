@@ -49,21 +49,19 @@ def _():
 
 @app.cell(hide_code=True)
 def _(hf_token):
-    # Load dataframe
+    # Load the curated features of the OpenTME bladder dataset, one row per slide
     import pandas as pd
-    from huggingface_hub import hf_hub_download
 
-    from aignostics_tme_studio.utils import config, utils
+    from aignostics_tme_studio.utils import config, data_loading
 
-    # Download the OpenTME bladder dataset
-    path = hf_hub_download(
-        repo_id=config.REPO_ID,
-        filename=utils.get_features_file_for_indication(config.DEFAULT_INDICATION),
-        repo_type="dataset",
-        token=hf_token.value or None,
-    )
-    df = pd.read_csv(path)
-    return config, df, pd
+    _df_curated = data_loading.load_curated_features(token=hf_token.value)
+    _df_wide = data_loading.to_wide(_df_curated, values=config.VALUE, columns=config.FEATURE)
+    feature_columns = list(_df_wide.columns)
+
+    # Keep the TCGA identifiers of each slide
+    _ids = _df_curated[config.ID_COLUMNS].drop_duplicates()
+    df = _ids.merge(_df_wide, left_on=config.SLIDE_ID, right_index=True)
+    return config, df, feature_columns, pd
 
 
 @app.cell(hide_code=True)
@@ -75,17 +73,18 @@ def _(mo):
     endpoints (OS, DSS, PFI, DFI) across all TCGA cohorts, see the
     [Pan-Cancer Clinical Data Resource (Liu et al., 2018)](https://www.cell.com/cell/fulltext/S0092-8674(18)30229-0).
     Metadata can be linked to our outputs via the TCGA barcode (first 12 characters, e.g., TCGA-A2-A0T2), included in
-    our `tme_features_RUO.csv` files.
+    every OpenTME readout table.
     """)
 
 
 @app.cell(hide_code=True)
-def _(df, mo):
-    tcga_id_columns = ["TCGA_FILE_NAME", "TCGA_SLIDE_UUID", "TCGA_CASE_ID", "TCGA_PROJECT_ID"]
+def _(config, df, mo):
+    tcga_id_columns = config.ID_COLUMNS
 
     _text = mo.md(f""" # TCGA case and file identifiers 🔬
 
-    The OpenTME data contains three columns by which we can identify to which patient/case in TCGA they belong:<br>
+    Every OpenTME readout table starts with columns by which we can identify to which slide and patient/case in TCGA
+    a row belongs, and the indication of the slide:<br>
     `{tcga_id_columns}`.
     """)
 
@@ -127,7 +126,8 @@ def _(df, mo, tcga_id_columns):
 def _(mo):
     mo.md(r"""
     Our example metadata contains the TCGA slide name in a column `Slide name`. We can merge the dataframe on this
-    column to add the metadata to our OpenTME features.
+    column to add the metadata to our OpenTME features. Here, we use the curated features: a selection of
+    biologically relevant slide-level features, with one row per slide.
     """)
 
 
@@ -142,13 +142,17 @@ def _(config, df, pd):
 
 
 @app.cell(hide_code=True)
-def _(df, df_meta, mo):
+def _(df_meta, feature_columns, mo):
     md = mo.md(
         """Now we can use the metadata for further analysis. Let's simply plot some datapoints and color them by a
         metadata variable."""
     )
-    dropdown_x = mo.ui.dropdown(options=df.columns[6:], value=df.columns[6], label="Pick a variable for the x-axis:")
-    dropdown_y = mo.ui.dropdown(options=df.columns[6:], value=df.columns[7], label="Pick a variable for the y-axis:")
+    dropdown_x = mo.ui.dropdown(
+        options=feature_columns, value=feature_columns[0], label="Pick a variable for the x-axis:"
+    )
+    dropdown_y = mo.ui.dropdown(
+        options=feature_columns, value=feature_columns[1], label="Pick a variable for the y-axis:"
+    )
     dropdown_c = mo.ui.dropdown(
         options=df_meta.columns, value="Overall Survival Status", label="Pick a TCGA metadata variable:"
     )

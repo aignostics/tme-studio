@@ -1,124 +1,150 @@
-"""Test module for the ColumnSelector element."""
+"""Test module for the FeatureSelector element."""
 
 from typing import Any, cast
 
-import numpy as np
 import pandas as pd
 import pytest
 
-from aignostics_tme_studio.utils import column_selector, data_classes, utils
+from aignostics_tme_studio.utils import column_selector, config, data_classes
+from aignostics_tme_studio.utils.ui_constants import ALL_OPTION_LABELS, FEATURE_DROPDOWN
+
+SLIDES = ["slide-1", "slide-2", "slide-3"]
+CELL_TYPES = ["Carcinoma cell", "Lymphocyte", "Fibroblast"]
+TISSUE_TYPES = ["Carcinoma", "Stroma"]
+STROMA = "Stroma"
+CELL_DENSITY = "CELL_DENSITY"
+GROUP = "group"
+
+CELL_COUNT_FEATURE = data_classes.Feature(column="CELL_COUNT", name="Cell count", unit=None)
+CELL_DENSITY_FEATURE = data_classes.Feature(column=CELL_DENSITY, name="Cell density", unit="cells/mm²")
+SPEC = data_classes.TableSpec(
+    description="Cells per tissue type.",
+    keys=[config.TISSUE_TYPE, config.CELL_TYPE],
+    features=[CELL_COUNT_FEATURE, CELL_DENSITY_FEATURE],
+)
 
 
-def dropdown_values(dropdowns) -> dict[str, Any]:
+def dropdown_values(selector: column_selector.FeatureSelector) -> dict[str, Any]:
     """Selected dropdown values, typed for keyword unpacking (marimo types them as `object`).
 
     Returns:
         The values of all dropdowns in the batch, keyed by dropdown name.
     """
-    return cast("dict[str, Any]", dropdowns.value)
+    return cast("dict[str, Any]", selector.render_dropdowns().value)
 
 
-MODEL_CONFIG = {
-    "cell_cls": ["Carcinoma Cell", "Stroma", "Lymphocyte", "Macrophage"],
-    "tissue_cls": ["Carcinoma", "Stroma", "Necrosis"],
-}
+def density(slide: int, tissue: int, cell: int) -> float:
+    """Unique dummy density for a slide, tissue type and cell type.
 
-TISSUE_STAT = data_classes.Feature(name="Relative Area", formatter="RELATIVE_AREA_{tissue_cls}", unit="%")
-CELL_IN_TISSUE_STAT = data_classes.Feature(name="Density", formatter="DENSITY_OF_{cell_cls}_IN_{tissue_cls}", unit="")
-
-
-@pytest.fixture(name="dummy_df")
-def create_dummy_df() -> pd.DataFrame:
-    """Create a dummy dataframe with columns corresponding to the model output classes and features."""
-    gen = np.random.default_rng(seed=42)
-    columns = []
-    for tissue_cls in MODEL_CONFIG["tissue_cls"]:
-        columns.extend([
-            f"DENSITY_OF_{utils.to_allcaps(cell_cls)}_IN_{utils.to_allcaps(tissue_cls)}"
-            for cell_cls in MODEL_CONFIG["cell_cls"]
-        ])
-        columns.append(f"RELATIVE_AREA_{utils.to_allcaps(tissue_cls)}")
-
-    columns.extend([f"DENSITY_OF_{utils.to_allcaps(cell_cls)}" for cell_cls in MODEL_CONFIG["cell_cls"]])
-
-    # fill columns with dummy data
-    data = {col: gen.uniform(size=10) for col in columns}
-    return pd.DataFrame(data)
+    Returns:
+        A number encoding the three indices.
+    """
+    return 100.0 * slide + 10.0 * tissue + cell
 
 
-@pytest.mark.unit
-def test_column_selector_get_column_format(dummy_df) -> None:
-    """Test that get_column_format correctly fills in the formatter string."""
-    selector = column_selector.FeatureColumnSelector(
-        features=[TISSUE_STAT],
-        x_variable="tissue_cls",
-        model_config=MODEL_CONFIG,
-    )
-    dropdowns = selector.render_dropdowns()
+@pytest.fixture(name="ts_cells")
+def fixture_ts_cells() -> pd.DataFrame:
+    """Long-format table with one row per slide, tissue type and cell type."""
+    rows = [
+        {
+            config.SLIDE_ID: slide,
+            config.TISSUE_TYPE: tissue,
+            config.CELL_TYPE: cell,
+            "CELL_COUNT": 1,
+            CELL_DENSITY: density(s, t, c),
+        }
+        for s, slide in enumerate(SLIDES)
+        for t, tissue in enumerate(TISSUE_TYPES)
+        for c, cell in enumerate(CELL_TYPES)
+    ]
+    return pd.DataFrame(rows)
 
-    # 1 dropdown for selecting feature.
-    # Since `tissue_cls` is the x variable, we don't need a dropdown for it.
-    assert len(dropdowns.value) == 1
 
-    df = selector.extract_feature_columns(df=dummy_df, **dropdown_values(dropdowns))
-    assert len(df) == len(dummy_df)
-    assert df.shape[1] == len(MODEL_CONFIG["tissue_cls"])
+@pytest.fixture(name="cells")
+def fixture_cells() -> pd.DataFrame:
+    """Long-format table with one row per slide and cell type, over the whole slide."""
+    rows = [
+        {config.SLIDE_ID: slide, config.CELL_TYPE: cell, "CELL_COUNT": 2, CELL_DENSITY: -1 - density(s, 0, c)}
+        for s, slide in enumerate(SLIDES)
+        for c, cell in enumerate(CELL_TYPES)
+    ]
+    return pd.DataFrame(rows)
 
 
 @pytest.mark.unit
-def test_column_selector_multiple_formatters(dummy_df) -> None:
-    """Test that get_column_format correctly fills in the formatter string."""
-    selector = column_selector.FeatureColumnSelector(
-        features=[CELL_IN_TISSUE_STAT],
-        x_variable="cell_cls",
-        model_config=MODEL_CONFIG,
-    )
-    dropdowns = selector.render_dropdowns()
+def test_dropdowns_from_data(ts_cells) -> None:
+    """Test that there is a feature dropdown, and one dropdown per key column but `x_key`, with values from the data."""
+    selector = column_selector.FeatureSelector(ts_cells, SPEC, x_key=config.CELL_TYPE)
 
-    # 1 dropdown for selecting feature, 1 dropdown for selecting tissue type.
-    assert len(dropdowns.value) == 2
-
-    df = selector.extract_feature_columns(df=dummy_df, **dropdown_values(dropdowns))
-    assert len(df) == len(dummy_df)
-    assert np.all([c in df.columns for c in MODEL_CONFIG["cell_cls"]])
+    assert set(selector.dropdowns) == {FEATURE_DROPDOWN, config.TISSUE_TYPE}
+    assert cast("Any", selector.dropdowns[config.TISSUE_TYPE]).options == {t: t for t in TISSUE_TYPES}
+    values = dropdown_values(selector)
+    assert values[FEATURE_DROPDOWN] == CELL_COUNT_FEATURE
+    assert values[config.TISSUE_TYPE] == TISSUE_TYPES[0]
 
 
 @pytest.mark.unit
-def test_column_selector_anuclear_regions() -> None:
-    """Test that get_column_format correctly fills in the formatter string for anuclear regions."""
-    selector = column_selector.NoAnucleatedAreasFeatureColumnSelector(
-        features=[CELL_IN_TISSUE_STAT],
-        x_variable="cell_cls",
-        model_config=MODEL_CONFIG,
+def test_default_values(ts_cells) -> None:
+    """Test that the defaults select the initial feature, by column, and the initial value of a key column."""
+    selector = column_selector.FeatureSelector(
+        ts_cells,
+        SPEC,
+        x_key=config.CELL_TYPE,
+        defaults={FEATURE_DROPDOWN: CELL_DENSITY, config.TISSUE_TYPE: STROMA},
     )
-    dropdowns = selector.render_dropdowns()
-    assert "Necrosis" not in cast("Any", dropdowns["tissue_cls"]).options
+    values = dropdown_values(selector)
+    assert values[FEATURE_DROPDOWN] == CELL_DENSITY_FEATURE
+    assert values[config.TISSUE_TYPE] == STROMA
 
 
 @pytest.mark.unit
-def test_column_selector_with_all_tissue(dummy_df) -> None:
-    """Test that selecting 'All tissue' drops the _IN_{tissue_cls} suffix and maps to slide-level columns."""
-    selector = column_selector.CellInTissueFeatureColumnSelector(
-        features=[CELL_IN_TISSUE_STAT],
-        x_variable="cell_cls",
-        model_config=MODEL_CONFIG,
-    )
-    dropdowns = selector.render_dropdowns()
-    vals = dropdown_values(dropdowns)
-    vals["tissue_cls"] = None
-    df = selector.extract_feature_columns(df=dummy_df, **vals)
-    assert np.all([c in df.columns for c in MODEL_CONFIG["cell_cls"]])
+def test_extract_feature_columns(ts_cells) -> None:
+    """Test that the selected feature is extracted with one column per value of `x_key`, for the selected tissue."""
+    selector = column_selector.FeatureSelector(ts_cells, SPEC, x_key=config.CELL_TYPE)
+    values = dropdown_values(selector) | {FEATURE_DROPDOWN: CELL_DENSITY_FEATURE, config.TISSUE_TYPE: STROMA}
+
+    df = selector.extract_feature_columns(**values)
+
+    assert list(df.index) == SLIDES
+    assert sorted(df.columns) == sorted(CELL_TYPES)
+    stroma = TISSUE_TYPES.index(STROMA)
+    assert df.loc["slide-2", "Lymphocyte"] == density(1, stroma, CELL_TYPES.index("Lymphocyte"))
+    assert selector.describe_selection(**values) == f"{CELL_DENSITY}, {config.TISSUE_TYPE} = {STROMA}"
 
 
 @pytest.mark.unit
-def test_grouping_column_kept(dummy_df) -> None:
-    """Test that the grouping column is kept in the output dataframe."""
-    dummy_df["group"] = ["A"] * len(dummy_df)
-    selector = column_selector.FeatureColumnSelector(
-        features=[CELL_IN_TISSUE_STAT],
-        x_variable="cell_cls",
-        model_config=MODEL_CONFIG,
+def test_overall_option(ts_cells, cells) -> None:
+    """Test that the overall option is added, selected by default and takes the values from the overall table."""
+    selector = column_selector.FeatureSelector(
+        ts_cells,
+        SPEC,
+        x_key=config.CELL_TYPE,
+        overall=(config.TISSUE_TYPE, cells),
+        defaults={config.TISSUE_TYPE: None},
     )
-    dropdowns = selector.render_dropdowns()
-    df = selector.extract_feature_columns(df=dummy_df, **dropdown_values(dropdowns), grouping_column="group")
-    assert "group" in df.columns
+    values = dropdown_values(selector) | {FEATURE_DROPDOWN: CELL_DENSITY_FEATURE}
+    assert values[config.TISSUE_TYPE] is None
+
+    df = selector.extract_feature_columns(**values)
+
+    assert (df < 0).all().all()
+    assert selector.describe_selection(**values).endswith(ALL_OPTION_LABELS[config.TISSUE_TYPE])
+
+
+@pytest.mark.unit
+def test_grouping_column_kept(ts_cells) -> None:
+    """Test that the grouping is added as a column, with N/A for slides without a group."""
+    selector = column_selector.FeatureSelector(ts_cells, SPEC, x_key=config.CELL_TYPE)
+    grouping = pd.Series({"slide-1": "A", "slide-2": "B"}, name=GROUP)
+
+    df = selector.extract_feature_columns(grouping=grouping, **dropdown_values(selector))
+
+    assert GROUP in df.columns
+    assert df[GROUP].isna().sum() == 1
+
+
+@pytest.mark.unit
+def test_invalid_x_key(ts_cells) -> None:
+    """Test that a column that is not a key column cannot be the x variable."""
+    with pytest.raises(ValueError, match="not a key column"):
+        column_selector.FeatureSelector(ts_cells, SPEC, x_key=CELL_DENSITY)

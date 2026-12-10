@@ -17,12 +17,12 @@ def fixture_dummy_df() -> pd.DataFrame:
     return pd.DataFrame({
         tip_classification.COLUMN_DENSITY_CARCINOMA: rng.uniform(0, 1, size=(10,)),
         tip_classification.COLUMN_DENSITY_STROMA: rng.uniform(0, 1, size=(10,)),
-        tip_classification.COLUMN_RATIO_CARCINOMA: rng.uniform(0, 1, size=(10,)),
-        tip_classification.COLUMN_RATIO_STROMA: rng.uniform(0, 1, size=(10,)),
+        tip_classification.COLUMN_FRACTION_CARCINOMA: rng.uniform(0, 1, size=(10,)),
+        tip_classification.COLUMN_FRACTION_STROMA: rng.uniform(0, 1, size=(10,)),
     })
 
 
-@pytest.mark.parametrize("metric", ["Percentage", "Density"])
+@pytest.mark.parametrize("metric", ["Fraction", "Density"])
 @pytest.mark.unit
 def test_ide_classification_update_thresholds(dummy_df, metric) -> None:
     """Check that updating the thresholds updates the TIP classification."""
@@ -35,7 +35,7 @@ def test_ide_classification_update_thresholds(dummy_df, metric) -> None:
     assert np.not_equal(tip.phenotype_classification, ide).any()
 
 
-@pytest.mark.parametrize("metric", ["Percentage", "Density"])
+@pytest.mark.parametrize("metric", ["Fraction", "Density"])
 @pytest.mark.unit
 def test_ide_classification(dummy_df, metric) -> None:
     """Test IDE classification is done correctly."""
@@ -59,10 +59,10 @@ def test_ide_classification(dummy_df, metric) -> None:
     carc_dens = dummy_df[
         tip_classification.COLUMN_DENSITY_CARCINOMA
         if metric == "Density"
-        else tip_classification.COLUMN_RATIO_CARCINOMA
+        else tip_classification.COLUMN_FRACTION_CARCINOMA
     ]
     strom_dens = dummy_df[
-        tip_classification.COLUMN_DENSITY_STROMA if metric == "Density" else tip_classification.COLUMN_RATIO_STROMA
+        tip_classification.COLUMN_DENSITY_STROMA if metric == "Density" else tip_classification.COLUMN_FRACTION_STROMA
     ]
     assert (tip.phenotype_classification == "inflamed").sum() == (carc_dens >= 0.5).sum()
     assert (tip.phenotype_classification == "excluded").sum() == ((strom_dens >= 0.3) & (carc_dens < 0.5)).sum()
