@@ -56,7 +56,7 @@ repos:
         language: python
         additional_dependencies: ["gibberish-detector==0.1.1"]
   - repo: https://github.com/commitizen-tools/commitizen
-    rev: fb3d172721d67324b2b85cce07abe9caa3cea492  # frozen: v4.20.1
+    rev: 592d19e7655e98d0976e9a0c3b0cbd842034870d  # frozen: v4.21.2
     hooks:
       - id: commitizen
         stages: [commit-msg]
